@@ -51,6 +51,7 @@ type Client struct {
 	maxRetries        int
 	serializeRequests bool
 	mu                sync.Map // key -> *sync.Mutex
+	cache             cache
 }
 
 // NewClient creates a new deSEC API client.
