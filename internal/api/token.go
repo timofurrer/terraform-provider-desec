@@ -104,38 +104,13 @@ func (c *Client) GetToken(ctx context.Context, id string) (*Token, error) {
 
 // ListTokens retrieves all tokens for the authenticated account.
 func (c *Client) ListTokens(ctx context.Context) ([]Token, error) {
-	var allTokens []Token
-	cursor := ""
-	firstPage := true
-
-	for firstPage || cursor != "" {
-		firstPage = false
-
-		path := "/auth/tokens/"
-		if cursor != "" {
-			path += "?cursor=" + url.QueryEscape(cursor)
-		}
-
-		resp, err := c.do(ctx, http.MethodGet, path, nil)
-		if err != nil {
-			return nil, fmt.Errorf("listing tokens: %w", err)
-		}
-		defer resp.Body.Close() //nolint:errcheck
-
-		if err := checkResponse(resp, http.StatusOK); err != nil {
-			return nil, fmt.Errorf("listing tokens: %w", err)
-		}
-
-		var tokens []Token
-		if err := json.NewDecoder(resp.Body).Decode(&tokens); err != nil {
-			return nil, fmt.Errorf("decoding list tokens response: %w", err)
-		}
-		allTokens = append(allTokens, tokens...)
-
-		cursor = parseCursorNext(resp.Header.Get("Link"))
+	tokens, err := listAll[Token]("/auth/tokens/", nil, func(path string) (*http.Response, error) {
+		return c.do(ctx, http.MethodGet, path, nil)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("listing tokens: %w", err)
 	}
-
-	return allTokens, nil
+	return tokens, nil
 }
 
 // UpdateToken modifies an existing token by its ID.

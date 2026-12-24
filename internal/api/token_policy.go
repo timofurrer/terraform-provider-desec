@@ -89,38 +89,13 @@ func (c *Client) GetTokenPolicy(ctx context.Context, tokenID, policyID string) (
 
 // ListTokenPolicies retrieves all scoping policies for the given token.
 func (c *Client) ListTokenPolicies(ctx context.Context, tokenID string) ([]TokenPolicy, error) {
-	var allPolicies []TokenPolicy
-	cursor := ""
-	firstPage := true
-
-	for firstPage || cursor != "" {
-		firstPage = false
-
-		path := tokenPoliciesPath(tokenID)
-		if cursor != "" {
-			path += "?cursor=" + url.QueryEscape(cursor)
-		}
-
-		resp, err := c.do(ctx, http.MethodGet, path, nil)
-		if err != nil {
-			return nil, fmt.Errorf("listing token policies for token %q: %w", tokenID, err)
-		}
-		defer resp.Body.Close() //nolint:errcheck
-
-		if err := checkResponse(resp, http.StatusOK); err != nil {
-			return nil, fmt.Errorf("listing token policies for token %q: %w", tokenID, err)
-		}
-
-		var policies []TokenPolicy
-		if err := json.NewDecoder(resp.Body).Decode(&policies); err != nil {
-			return nil, fmt.Errorf("decoding list token policies response: %w", err)
-		}
-		allPolicies = append(allPolicies, policies...)
-
-		cursor = parseCursorNext(resp.Header.Get("Link"))
+	policies, err := listAll[TokenPolicy](tokenPoliciesPath(tokenID), nil, func(path string) (*http.Response, error) {
+		return c.do(ctx, http.MethodGet, path, nil)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("listing token policies for token %q: %w", tokenID, err)
 	}
-
-	return allPolicies, nil
+	return policies, nil
 }
 
 // UpdateTokenPolicy modifies the perm_write flag of an existing token policy.

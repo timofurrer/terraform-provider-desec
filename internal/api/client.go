@@ -208,9 +208,12 @@ func (e *APIError) Error() string {
 
 // IsNotFound returns true if the error (or any wrapped error) is a 404 Not Found.
 func IsNotFound(err error) bool {
-	if err == nil {
-		return false
-	}
+	return hasStatus(err, http.StatusNotFound)
+}
+
+// hasStatus returns true if the error (or any wrapped error) is an APIError with
+// the given HTTP status code.
+func hasStatus(err error, statusCode int) bool {
 	var apiErr *APIError
-	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound
+	return errors.As(err, &apiErr) && apiErr.StatusCode == statusCode
 }

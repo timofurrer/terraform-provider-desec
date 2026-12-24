@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 
 	"github.com/google/go-querystring/query"
 )
@@ -107,54 +106,18 @@ type ListRRsetsOptions struct {
 
 // ListRRsets retrieves all RRsets in a domain, with optional subname and type filters.
 func (c *Client) ListRRsets(ctx context.Context, domain string, opts ListRRsetsOptions) ([]RRset, error) {
-	basePath := fmt.Sprintf("/domains/%s/rrsets/", domain)
-
 	params, err := query.Values(opts)
 	if err != nil {
 		return nil, fmt.Errorf("encoding list rrsets query params: %w", err)
 	}
 
-	queryStr := ""
-	if len(params) > 0 {
-		queryStr = "?" + params.Encode()
+	rrsets, err := listAll[RRset](fmt.Sprintf("/domains/%s/rrsets/", domain), params, func(path string) (*http.Response, error) {
+		return c.doLocked(ctx, http.MethodGet, path, domain, nil)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("listing rrsets for domain %q: %w", domain, err)
 	}
-
-	var allRRsets []RRset
-	cursor := ""
-	firstPage := true
-
-	for firstPage || cursor != "" {
-		firstPage = false
-
-		pagePath := basePath + queryStr
-		if cursor != "" {
-			if queryStr != "" {
-				pagePath += "&cursor=" + url.QueryEscape(cursor)
-			} else {
-				pagePath += "?cursor=" + url.QueryEscape(cursor)
-			}
-		}
-
-		resp, err := c.doLocked(ctx, http.MethodGet, pagePath, domain, nil)
-		if err != nil {
-			return nil, fmt.Errorf("listing rrsets for domain %q: %w", domain, err)
-		}
-		defer resp.Body.Close() //nolint:errcheck
-
-		if err := checkResponse(resp, http.StatusOK); err != nil {
-			return nil, fmt.Errorf("listing rrsets for domain %q: %w", domain, err)
-		}
-
-		var rrsets []RRset
-		if err := json.NewDecoder(resp.Body).Decode(&rrsets); err != nil {
-			return nil, fmt.Errorf("decoding list rrsets response: %w", err)
-		}
-		allRRsets = append(allRRsets, rrsets...)
-
-		cursor = parseCursorNext(resp.Header.Get("Link"))
-	}
-
-	return allRRsets, nil
+	return rrsets, nil
 }
 
 // UpdateRRsetOptions are the body parameters for UpdateRRset.
