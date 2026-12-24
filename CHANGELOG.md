@@ -1,4 +1,4 @@
-## 0.7.0 (Unreleased)
+## 0.7.0 (2026-12-24)
 
 ### IMPROVEMENTS (3 changes)
 
