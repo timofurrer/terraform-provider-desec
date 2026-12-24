@@ -1,6 +1,6 @@
 ## 0.7.0 (Unreleased)
 
-### IMPROVEMENTS (2 changes)
+### IMPROVEMENTS (3 changes)
 
 - Add the opt-in provider setting `read_cache`. With `read_cache = true`, the provider reads all
   RRsets of a domain with one request instead of one request per RRset. See the new guide
@@ -11,6 +11,10 @@
 
 - With `read_cache = true`, the provider also reads all tokens with one request, and all policies
   of a token with one request, instead of one request per token or token policy.
+
+- Add `expires_at` and `unused_expires_at` to the `desec_token` resource, data source and ephemeral
+  resource, and to the `desec_tokens` data source. They show when a token reaches its maximum age,
+  and when it expires if it isn't used again.
 
 ### BUG FIXES (1 change)
 
