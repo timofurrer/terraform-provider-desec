@@ -1,6 +1,6 @@
 ## 0.7.0 (Unreleased)
 
-### IMPROVEMENTS (1 change)
+### IMPROVEMENTS (2 changes)
 
 - Add the opt-in provider setting `read_cache`. With `read_cache = true`, the provider reads all
   RRsets of a domain with one request instead of one request per RRset. See the new guide
@@ -8,6 +8,9 @@
 
   **Note:** `read_cache` may become the default in a future release. You would then opt out with
   `read_cache = false`.
+
+- With `read_cache = true`, the provider also reads all tokens with one request, and all policies
+  of a token with one request, instead of one request per token or token policy.
 
 ### BUG FIXES (1 change)
 

@@ -65,6 +65,8 @@ type UpdateTokenOptions struct {
 // The returned Token includes the secret value in the Secret field,
 // which is only available at creation time.
 func (c *Client) CreateToken(ctx context.Context, opts CreateTokenOptions) (*Token, error) {
+	defer c.cache.invalidateTokens()
+
 	resp, err := c.do(ctx, http.MethodPost, "/auth/tokens/", opts)
 	if err != nil {
 		return nil, fmt.Errorf("creating token: %w", err)
@@ -84,7 +86,18 @@ func (c *Client) CreateToken(ctx context.Context, opts CreateTokenOptions) (*Tok
 
 // GetToken retrieves a token by its ID.
 // Note: the response does not include the token's secret value.
+// With the read cache enabled, it's looked up in the listing of all tokens first.
 func (c *Client) GetToken(ctx context.Context, id string) (*Token, error) {
+	if c.cache != nil {
+		token, found, err := c.cache.tokens.get(ctx, "", id)
+		if err != nil {
+			return nil, fmt.Errorf("getting token %q: %w", id, err)
+		}
+		if found {
+			return &token, nil
+		}
+	}
+
 	resp, err := c.do(ctx, http.MethodGet, "/auth/tokens/"+url.PathEscape(id)+"/", nil)
 	if err != nil {
 		return nil, fmt.Errorf("getting token %q: %w", id, err)
@@ -116,6 +129,8 @@ func (c *Client) ListTokens(ctx context.Context) ([]Token, error) {
 // UpdateToken modifies an existing token by its ID.
 // Note: the response does not include the token's secret value.
 func (c *Client) UpdateToken(ctx context.Context, id string, opts UpdateTokenOptions) (*Token, error) {
+	defer c.cache.invalidateTokens()
+
 	resp, err := c.do(ctx, http.MethodPatch, "/auth/tokens/"+url.PathEscape(id)+"/", opts)
 	if err != nil {
 		return nil, fmt.Errorf("updating token %q: %w", id, err)
@@ -136,6 +151,9 @@ func (c *Client) UpdateToken(ctx context.Context, id string, opts UpdateTokenOpt
 // DeleteToken deletes a token by its ID.
 // Returns nil even if the token was not found (the API returns 204 in both cases).
 func (c *Client) DeleteToken(ctx context.Context, id string) error {
+	defer c.cache.invalidateTokens()
+	defer c.cache.invalidatePolicies(id)
+
 	resp, err := c.do(ctx, http.MethodDelete, "/auth/tokens/"+url.PathEscape(id)+"/", nil)
 	if err != nil {
 		return fmt.Errorf("deleting token %q: %w", id, err)
