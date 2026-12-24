@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 
 	"github.com/google/go-querystring/query"
 )
@@ -38,6 +37,8 @@ type CreateDomainOptions struct {
 
 // CreateDomain creates a new domain (DNS zone) in deSEC.
 func (c *Client) CreateDomain(ctx context.Context, opts CreateDomainOptions) (*Domain, error) {
+	defer c.cache.clear()
+
 	resp, err := c.doLocked(ctx, http.MethodPost, "/domains/", "", opts)
 	if err != nil {
 		return nil, fmt.Errorf("creating domain %q: %w", opts.Name, err)
@@ -89,52 +90,19 @@ func (c *Client) ListDomains(ctx context.Context, opts ListDomainsOptions) ([]Do
 		return nil, fmt.Errorf("encoding list domains query params: %w", err)
 	}
 
-	basePath := "/domains/"
-	queryStr := ""
-	if len(params) > 0 {
-		queryStr = "?" + params.Encode()
+	domains, err := listAll[Domain]("/domains/", params, func(path string) (*http.Response, error) {
+		return c.doLocked(ctx, http.MethodGet, path, "", nil)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("listing domains: %w", err)
 	}
-
-	var allDomains []Domain
-	cursor := ""
-	firstPage := true
-
-	for firstPage || cursor != "" {
-		firstPage = false
-
-		pagePath := basePath + queryStr
-		if cursor != "" {
-			if queryStr != "" {
-				pagePath += "&cursor=" + url.QueryEscape(cursor)
-			} else {
-				pagePath += "?cursor=" + url.QueryEscape(cursor)
-			}
-		}
-
-		resp, err := c.doLocked(ctx, http.MethodGet, pagePath, "", nil)
-		if err != nil {
-			return nil, fmt.Errorf("listing domains: %w", err)
-		}
-		defer resp.Body.Close() //nolint:errcheck
-
-		if err := checkResponse(resp, http.StatusOK); err != nil {
-			return nil, fmt.Errorf("listing domains: %w", err)
-		}
-
-		var domains []Domain
-		if err := json.NewDecoder(resp.Body).Decode(&domains); err != nil {
-			return nil, fmt.Errorf("decoding list domains response: %w", err)
-		}
-		allDomains = append(allDomains, domains...)
-
-		cursor = parseCursorNext(resp.Header.Get("Link"))
-	}
-
-	return allDomains, nil
+	return domains, nil
 }
 
 // DeleteDomain deletes a domain by name.
 func (c *Client) DeleteDomain(ctx context.Context, name string) error {
+	defer c.cache.clear()
+
 	resp, err := c.doLocked(ctx, http.MethodDelete, "/domains/"+name+"/", name, nil)
 	if err != nil {
 		return fmt.Errorf("deleting domain %q: %w", name, err)

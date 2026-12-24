@@ -43,6 +43,18 @@ func WithSerializeRequests(v bool) ClientOption {
 	return func(c *Client) { c.serializeRequests = v }
 }
 
+// WithReadCache controls whether reads of single objects are answered from a
+// listing of the collection they belong to, which is retrieved once and then kept
+// in memory. It is disabled by default. See readCache for the guarantees.
+func WithReadCache(v bool) ClientOption {
+	return func(c *Client) {
+		c.cache = nil
+		if v {
+			c.cache = newReadCache(c)
+		}
+	}
+}
+
 // Client is a deSEC REST API client.
 type Client struct {
 	BaseURL           string
@@ -50,7 +62,8 @@ type Client struct {
 	httpClient        *http.Client
 	maxRetries        int
 	serializeRequests bool
-	mu                sync.Map // key -> *sync.Mutex
+	mu                sync.Map   // key -> *sync.Mutex
+	cache             *readCache // nil if disabled
 }
 
 // NewClient creates a new deSEC API client.
@@ -208,9 +221,12 @@ func (e *APIError) Error() string {
 
 // IsNotFound returns true if the error (or any wrapped error) is a 404 Not Found.
 func IsNotFound(err error) bool {
-	if err == nil {
-		return false
-	}
+	return hasStatus(err, http.StatusNotFound)
+}
+
+// hasStatus returns true if the error (or any wrapped error) is an APIError with
+// the given HTTP status code.
+func hasStatus(err error, statusCode int) bool {
 	var apiErr *APIError
-	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound
+	return errors.As(err, &apiErr) && apiErr.StatusCode == statusCode
 }

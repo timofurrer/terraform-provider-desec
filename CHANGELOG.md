@@ -1,3 +1,19 @@
+## 0.7.0 (Unreleased)
+
+### IMPROVEMENTS (1 change)
+
+- Add the opt-in provider setting `read_cache`. With `read_cache = true`, the provider reads all
+  RRsets of a domain with one request instead of one request per RRset. See the new guide
+  "Reducing API Requests" for the savings and when not to use it.
+
+  **Note:** `read_cache` may become the default in a future release. You would then opt out with
+  `read_cache = false`.
+
+### BUG FIXES (1 change)
+
+- Domains with more than 500 RRsets, and accounts with more than 500 domains, tokens or token
+  policies, can now be listed. deSEC refused these requests because pagination was not requested.
+
 ## 0.6.4 (2026-11-06)
 
 ### BUG FIXES (1 change)

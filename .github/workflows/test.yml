@@ -54,7 +54,7 @@ jobs:
 
   # Run acceptance tests in a matrix with Terraform CLI versions
   test:
-    name: 'Acceptance Tests: Terraform ${{ matrix.terraform }}'
+    name: 'Acceptance Tests: Terraform ${{ matrix.terraform }}${{ matrix.read_cache && '' with read cache'' || '''' }}'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -65,6 +65,8 @@ jobs:
         terraform:
           - '1.13.*'
           - '1.14.*'
+        # Enabling the read cache must not change any behavior
+        read_cache: ['', '1']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -78,5 +80,6 @@ jobs:
       - run: go mod download
       - env:
           TF_ACC: "1"
-        run: go test -v -cover ./internal/provider/
+          DESEC_TEST_READ_CACHE: ${{ matrix.read_cache }}
+        run: go test -v -cover ./internal/...
         timeout-minutes: 10

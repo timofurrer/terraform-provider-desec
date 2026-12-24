@@ -24,6 +24,13 @@ func useRealAPI() bool {
 	return os.Getenv("DESEC_REAL_API") != ""
 }
 
+// useReadCache returns true when the DESEC_TEST_READ_CACHE environment variable is
+// set. It runs all acceptance tests that use newTestAccEnv with the read cache
+// enabled, because enabling it must not change the behavior of any resource.
+func useReadCache() bool {
+	return os.Getenv("DESEC_TEST_READ_CACHE") != ""
+}
+
 // testAccPreCheck validates that the required environment variables are present
 // when running against the real deSEC API.
 func testAccPreCheck(t *testing.T) {
@@ -64,7 +71,11 @@ func newTestAccEnvWithClient(t *testing.T) (string, map[string]func() (tfprotov6
 			apiURL = api.DefaultBaseURL
 		}
 		client := api.NewClient(apiURL, apiToken)
-		return `provider "desec" {}`, factories, client
+		return fmt.Sprintf(`
+provider "desec" {
+  read_cache = %t
+}
+`, useReadCache()), factories, client
 	}
 
 	// Fake backend: start a fresh server for this test only.
@@ -73,10 +84,11 @@ func newTestAccEnvWithClient(t *testing.T) (string, map[string]func() (tfprotov6
 
 	config := fmt.Sprintf(`
 provider "desec" {
-  api_token = %q
-  api_url   = %q
+  api_token  = %q
+  api_url    = %q
+  read_cache = %t
 }
-`, srv.Token(), srv.URL())
+`, srv.Token(), srv.URL(), useReadCache())
 
 	client := api.NewClient(srv.URL(), srv.Token())
 	return config, factories, client

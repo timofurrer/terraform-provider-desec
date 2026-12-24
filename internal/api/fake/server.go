@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -40,6 +41,9 @@ type Server struct {
 	secrets  map[string]string                      // key: token ID -> raw secret value
 	policies map[string]map[string]*api.TokenPolicy // key: token ID -> policy ID
 	srv      *httptest.Server
+
+	requestsMu sync.Mutex
+	requests   []string
 }
 
 // NewServer creates and starts a new fake deSEC API server.
@@ -78,8 +82,28 @@ func NewServer() *Server {
 	mux.Handle("PATCH /api/v1/auth/tokens/{id}/policies/rrsets/{policy_id}/", s.requireAuthentication(http.HandlerFunc(s.updateTokenPolicy)))
 	mux.Handle("DELETE /api/v1/auth/tokens/{id}/policies/rrsets/{policy_id}/", s.requireAuthentication(http.HandlerFunc(s.deleteTokenPolicy)))
 
-	s.srv = httptest.NewServer(mux)
+	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.requestsMu.Lock()
+		s.requests = append(s.requests, r.Method+" "+strings.TrimPrefix(r.URL.RequestURI(), "/api/v1"))
+		s.requestsMu.Unlock()
+		mux.ServeHTTP(w, r)
+	}))
 	return s
+}
+
+// Requests returns all requests received since the last call to ResetRequests,
+// each formatted like "GET /domains/example.com/rrsets/".
+func (s *Server) Requests() []string {
+	s.requestsMu.Lock()
+	defer s.requestsMu.Unlock()
+	return slices.Clone(s.requests)
+}
+
+// ResetRequests forgets all requests received so far.
+func (s *Server) ResetRequests() {
+	s.requestsMu.Lock()
+	defer s.requestsMu.Unlock()
+	s.requests = nil
 }
 
 // URL returns the base URL of the fake server (e.g., "http://127.0.0.1:PORT/api/v1").
@@ -180,19 +204,7 @@ func (s *Server) listDomains(w http.ResponseWriter, r *http.Request) {
 		result = append(result, stripped)
 	}
 
-	// Pagination.
-	cursor := r.URL.Query().Get("cursor")
-	page, nextCursor := paginate(result, cursor)
-
-	if nextCursor != "" {
-		linkURL := *r.URL
-		q := linkURL.Query()
-		q.Set("cursor", nextCursor)
-		linkURL.RawQuery = q.Encode()
-		w.Header().Set("Link", fmt.Sprintf(`<%s>; rel="next"`, s.srv.URL+linkURL.String()))
-	}
-
-	writeJSON(w, http.StatusOK, page)
+	writePage(s, w, r, result)
 }
 
 func (s *Server) createDomain(w http.ResponseWriter, r *http.Request) {
@@ -341,18 +353,7 @@ func (s *Server) listRRsets(w http.ResponseWriter, r *http.Request) {
 		result = append(result, *rs)
 	}
 
-	cursor := r.URL.Query().Get("cursor")
-	page, nextCursor := paginate(result, cursor)
-
-	if nextCursor != "" {
-		linkURL := *r.URL
-		q := linkURL.Query()
-		q.Set("cursor", nextCursor)
-		linkURL.RawQuery = q.Encode()
-		w.Header().Set("Link", fmt.Sprintf(`<%s>; rel="next"`, s.srv.URL+linkURL.String()))
-	}
-
-	writeJSON(w, http.StatusOK, page)
+	writePage(s, w, r, result)
 }
 
 func (s *Server) createRRset(w http.ResponseWriter, r *http.Request) {
@@ -598,18 +599,7 @@ func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) {
 		result = append(result, *t)
 	}
 
-	cursor := r.URL.Query().Get("cursor")
-	page, nextCursor := paginate(result, cursor)
-
-	if nextCursor != "" {
-		linkURL := *r.URL
-		q := linkURL.Query()
-		q.Set("cursor", nextCursor)
-		linkURL.RawQuery = q.Encode()
-		w.Header().Set("Link", fmt.Sprintf(`<%s>; rel="next"`, s.srv.URL+linkURL.String()))
-	}
-
-	writeJSON(w, http.StatusOK, page)
+	writePage(s, w, r, result)
 }
 
 func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
@@ -773,18 +763,7 @@ func (s *Server) listTokenPolicies(w http.ResponseWriter, r *http.Request) {
 		result = append(result, *p)
 	}
 
-	cursor := r.URL.Query().Get("cursor")
-	page, nextCursor := paginate(result, cursor)
-
-	if nextCursor != "" {
-		linkURL := *r.URL
-		q := linkURL.Query()
-		q.Set("cursor", nextCursor)
-		linkURL.RawQuery = q.Encode()
-		w.Header().Set("Link", fmt.Sprintf(`<%s>; rel="next"`, s.srv.URL+linkURL.String()))
-	}
-
-	writeJSON(w, http.StatusOK, page)
+	writePage(s, w, r, result)
 }
 
 func (s *Server) createTokenPolicy(w http.ResponseWriter, r *http.Request) {
@@ -943,6 +922,31 @@ func domainOwnsQname(domainName, qname string) bool {
 		return true
 	}
 	return strings.HasSuffix(qname, "."+domainName)
+}
+
+// writePage writes the page of items selected by the cursor query parameter.
+// Like deSEC, it refuses to list more than pageSize items unless the client
+// opts in to pagination by sending a cursor, which is empty for the first page.
+func writePage[T any](s *Server, w http.ResponseWriter, r *http.Request, items []T) {
+	link := func(cursor, rel string) string {
+		u := *r.URL
+		q := u.Query()
+		q.Set("cursor", cursor)
+		u.RawQuery = q.Encode()
+		return fmt.Sprintf(`<%s>; rel="%s"`, s.srv.URL+u.String(), rel)
+	}
+
+	if !r.URL.Query().Has("cursor") && len(items) > pageSize {
+		w.Header().Set("Link", link("", "first"))
+		http.Error(w, `{"detail":"Pagination required. You can query up to 500 items at a time."}`, http.StatusBadRequest)
+		return
+	}
+
+	page, nextCursor := paginate(items, r.URL.Query().Get("cursor"))
+	if nextCursor != "" {
+		w.Header().Set("Link", link("", "first")+", "+link(nextCursor, "next"))
+	}
+	writeJSON(w, http.StatusOK, page)
 }
 
 // paginate returns a page of items starting from the cursor, and the next cursor.
