@@ -130,6 +130,8 @@ func (c *Client) ListTokens(ctx context.Context) ([]Token, error) {
 // Note: the response does not include the token's secret value.
 func (c *Client) UpdateToken(ctx context.Context, id string, opts UpdateTokenOptions) (*Token, error) {
 	defer c.cache.invalidateTokens()
+	// Enabling auto_policy creates a default policy if the token has none.
+	defer c.cache.invalidatePolicies(id)
 
 	resp, err := c.do(ctx, http.MethodPatch, "/auth/tokens/"+url.PathEscape(id)+"/", opts)
 	if err != nil {

@@ -19,6 +19,8 @@ account may send. At the time of writing, these are the limits that matter for r
 - **2000 per day**, shared by everything that uses your account, such as dynamic DNS updates
   or certificate renewals. Ten plans with 200 records use up all of it.
 
+Tokens and token policies have limits of their own: 50 requests per minute and **600 per hour**.
+
 ## Turn on the read cache
 
 ```terraform
@@ -30,7 +32,8 @@ provider "desec" {
 The provider now asks deSEC for all records of a domain at once, keeps the answer in memory
 until the run ends, and looks up each `desec_rrset` there. You don't need to change your
 resources or your state, and plans look the same as before. Tokens and token policies are read the
-same way, with one request for all tokens and one for the policies of each token.
+same way, with one request for all tokens and one for the policies of each token. That
+helps most if your tokens have several policies each.
 
 ~> **This setting is opt-in for now, but may become the default in a future release.** You would
 then opt out with `read_cache = false`. If the read cache causes trouble in your setup, please
@@ -71,8 +74,8 @@ tokens or runs. If two aliases manage records of the same domain, each of them f
 once.
 
 When the provider changes a record, it forgets what it knows about that domain and asks deSEC
-again the next time. And before it tells Terraform that a record no longer exists, it always checks
-with deSEC.
+again the next time. It does the same for tokens and token policies. And before it tells Terraform
+that something no longer exists, it always checks with deSEC.
 
 ## When to leave it off
 
