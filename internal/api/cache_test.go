@@ -560,7 +560,7 @@ func TestReadCache_tokenWritesInvalidate(t *testing.T) {
 		{"UpdateToken", func(ctx context.Context, c *api.Client, tokenID, _ string) error {
 			_, err := c.UpdateToken(ctx, tokenID, api.UpdateTokenOptions{})
 			return err
-		}, true, false},
+		}, true, true},
 		{"DeleteToken", func(ctx context.Context, c *api.Client, tokenID, _ string) error {
 			return c.DeleteToken(ctx, tokenID)
 		}, true, true},
@@ -580,22 +580,33 @@ func TestReadCache_tokenWritesInvalidate(t *testing.T) {
 			_, err := c.CreateDomain(ctx, api.CreateDomainOptions{Name: "example.org"})
 			return err
 		}, true, true},
+		{"DeleteDomain", func(ctx context.Context, c *api.Client, _, _ string) error {
+			return c.DeleteDomain(ctx, testDomain)
+		}, true, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			srv, c := newTestClient(t, api.WithReadCache(true))
+			srv, _ := newTestClient(t)
 			_, tok, policy := seedToken(t, srv)
+
+			// Read while the write is on its way, so that the cache holds the state
+			// from before the write. Dropping it only before the write isn't enough.
+			var c *api.Client
 			read := func() {
-				t.Helper()
 				if _, err := c.GetToken(t.Context(), tok.ID); err != nil && !api.IsNotFound(err) {
-					t.Fatal(err)
+					t.Error(err)
 				}
 				if _, err := c.GetTokenPolicy(t.Context(), tok.ID, policy.ID); err != nil && !api.IsNotFound(err) {
-					t.Fatal(err)
+					t.Error(err)
 				}
 			}
+			c = newProxiedClient(t, srv, func(_ http.ResponseWriter, r *http.Request) bool {
+				if r.Method != http.MethodGet {
+					read()
+				}
+				return false
+			})
 
-			read()
 			if err := tt.write(t.Context(), c, tok.ID, policy.ID); err != nil {
 				t.Fatal(err)
 			}

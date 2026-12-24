@@ -5,6 +5,7 @@ package provider
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -106,6 +107,80 @@ func TestAccReadCache_refreshRequests(t *testing.T) {
 							// The test framework may refresh more than once per step.
 							if lists*tt.singles != singles*tt.lists || lists+singles == 0 || (lists+singles)%(tt.lists+tt.singles) != 0 {
 								return fmt.Errorf("got %d lists and %d single reads, want a multiple of %d and %d", lists, singles, tt.lists, tt.singles)
+							}
+							return nil
+						},
+					},
+				},
+			})
+		})
+	}
+}
+
+// Tokens are listed once, and policies once per token.
+func TestAccReadCache_refreshTokenRequests(t *testing.T) {
+	const tokens, policies = 2, 4 // policies per token, including the default policy
+
+	for _, readCache := range []bool{false, true} {
+		t.Run(fmt.Sprintf("read_cache=%t", readCache), func(t *testing.T) {
+			srv, _, factories := newReadCacheEnv(t)
+			config := readCacheProviderConfig(srv, fmt.Sprintf("read_cache = %t", readCache)) + fmt.Sprintf(`
+resource "desec_token" "test" {
+  count = %[1]d
+  name  = "token-${count.index}"
+}
+
+resource "desec_token_policy" "default" {
+  count    = %[1]d
+  token_id = desec_token.test[count.index].id
+}
+
+resource "desec_token_policy" "test" {
+  count      = %[1]d * %[2]d
+  token_id   = desec_token.test[count.index %% %[1]d].id
+  subname    = "host-${count.index}"
+  type       = "A"
+  perm_write = true
+
+  depends_on = [desec_token_policy.default]
+}
+`, tokens, policies-1)
+
+			want := map[string]int{"token": tokens, "policy": tokens * policies}
+			if readCache {
+				want = map[string]int{"token list": 1, "policy list": tokens}
+			}
+
+			resource.Test(t, resource.TestCase{
+				ProtoV6ProviderFactories: factories,
+				Steps: []resource.TestStep{
+					{Config: config},
+					{
+						PreConfig:    srv.ResetRequests,
+						RefreshState: true,
+						Check: func(_ *terraform.State) error {
+							got := map[string]int{}
+							for _, r := range srv.Requests() {
+								switch path := strings.TrimPrefix(r, "GET /auth/tokens/"); {
+								case path == r:
+									return fmt.Errorf("unexpected request %q", r)
+								case path == "":
+									got["token list"]++
+								case strings.HasSuffix(path, "/policies/rrsets/"):
+									got["policy list"]++
+								case strings.Contains(path, "/policies/rrsets/"):
+									got["policy"]++
+								default:
+									got["token"]++
+								}
+							}
+							// The test framework may refresh more than once per step.
+							refreshes := max(got["token"]/tokens, got["token list"])
+							for kind := range want {
+								want[kind] *= refreshes
+							}
+							if refreshes == 0 || !maps.Equal(got, want) {
+								return fmt.Errorf("got %v in %d refreshes, want %v", got, refreshes, want)
 							}
 							return nil
 						},
