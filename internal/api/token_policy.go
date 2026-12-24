@@ -51,6 +51,8 @@ func tokenPolicyPath(tokenID, policyID string) string {
 // CreateTokenPolicy creates a new scoping policy for the given token.
 // Pass nil for Domain, Subname, and/or Type to create the default policy.
 func (c *Client) CreateTokenPolicy(ctx context.Context, tokenID string, opts CreateTokenPolicyOptions) (*TokenPolicy, error) {
+	defer c.cache.invalidatePolicies(tokenID)
+
 	resp, err := c.do(ctx, http.MethodPost, tokenPoliciesPath(tokenID), opts)
 	if err != nil {
 		return nil, fmt.Errorf("creating token policy for token %q: %w", tokenID, err)
@@ -69,7 +71,18 @@ func (c *Client) CreateTokenPolicy(ctx context.Context, tokenID string, opts Cre
 }
 
 // GetTokenPolicy retrieves a specific policy for the given token.
+// With the read cache enabled, it's looked up in the listing of the token's policies first.
 func (c *Client) GetTokenPolicy(ctx context.Context, tokenID, policyID string) (*TokenPolicy, error) {
+	if c.cache != nil {
+		policy, found, err := c.cache.policies.get(ctx, tokenID, policyID)
+		if err != nil {
+			return nil, fmt.Errorf("getting token policy %q for token %q: %w", policyID, tokenID, err)
+		}
+		if found {
+			return &policy, nil
+		}
+	}
+
 	resp, err := c.do(ctx, http.MethodGet, tokenPolicyPath(tokenID, policyID), nil)
 	if err != nil {
 		return nil, fmt.Errorf("getting token policy %q for token %q: %w", policyID, tokenID, err)
@@ -101,6 +114,8 @@ func (c *Client) ListTokenPolicies(ctx context.Context, tokenID string) ([]Token
 // UpdateTokenPolicy modifies the perm_write flag of an existing token policy.
 // The domain, subname, and type fields are immutable after creation.
 func (c *Client) UpdateTokenPolicy(ctx context.Context, tokenID, policyID string, opts UpdateTokenPolicyOptions) (*TokenPolicy, error) {
+	defer c.cache.invalidatePolicies(tokenID)
+
 	resp, err := c.do(ctx, http.MethodPatch, tokenPolicyPath(tokenID, policyID), opts)
 	if err != nil {
 		return nil, fmt.Errorf("updating token policy %q for token %q: %w", policyID, tokenID, err)
@@ -120,6 +135,8 @@ func (c *Client) UpdateTokenPolicy(ctx context.Context, tokenID, policyID string
 
 // DeleteTokenPolicy deletes a token policy by its ID.
 func (c *Client) DeleteTokenPolicy(ctx context.Context, tokenID, policyID string) error {
+	defer c.cache.invalidatePolicies(tokenID)
+
 	resp, err := c.do(ctx, http.MethodDelete, tokenPolicyPath(tokenID, policyID), nil)
 	if err != nil {
 		return fmt.Errorf("deleting token policy %q for token %q: %w", policyID, tokenID, err)

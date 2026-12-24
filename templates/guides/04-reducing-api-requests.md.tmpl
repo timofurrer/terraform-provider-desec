@@ -29,7 +29,8 @@ provider "desec" {
 
 The provider now asks deSEC for all records of a domain at once, keeps the answer in memory
 until the run ends, and looks up each `desec_rrset` there. You don't need to change your
-resources or your state, and plans look the same as before.
+resources or your state, and plans look the same as before. Tokens and token policies are read the
+same way, with one request for all tokens and one for the policies of each token.
 
 ~> **This setting is opt-in for now, but may become the default in a future release.** You would
 then opt out with `read_cache = false`. If the read cache causes trouble in your setup, please
@@ -96,7 +97,9 @@ fetching the whole list then takes more requests than reading your records one b
 | `desec_records`                                                  | Yes    |
 | `desec_rrsets` data source and list resource without filters      | Yes    |
 | `desec_rrsets` data source and list resource with `type` or `subname` | No |
-| Domains, zone files, tokens and token policies                   | No     |
+| `desec_token` and `desec_token_policy` (resource and data source) | Yes    |
+| `desec_tokens` and `desec_token_policies` data sources, `desec_token` and `desec_token_policy` list resources | No |
+| Domains and zone files                                           | No     |
 
 `desec_records` with `exclusive = true` always asks deSEC before it deletes records you haven't
 declared.

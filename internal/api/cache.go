@@ -45,6 +45,10 @@ import (
 type readCache struct {
 	// rrsets holds the RRsets per domain name.
 	rrsets listingCache[rrsetKey, RRset]
+	// tokens holds the tokens of the account in scope "".
+	tokens listingCache[string, Token]
+	// policies holds the token policies per token ID.
+	policies listingCache[string, TokenPolicy]
 }
 
 func newReadCache(c *Client) *readCache {
@@ -59,6 +63,21 @@ func newReadCache(c *Client) *readCache {
 				return rs
 			},
 		},
+		tokens: listingCache[string, Token]{
+			list: func(ctx context.Context, _ string) ([]Token, error) {
+				return c.ListTokens(ctx)
+			},
+			key: func(t *Token) string { return t.ID },
+			clone: func(t Token) Token {
+				t.AllowedSubnets = slices.Clone(t.AllowedSubnets)
+				return t
+			},
+		},
+		policies: listingCache[string, TokenPolicy]{
+			list:  c.ListTokenPolicies,
+			key:   func(p *TokenPolicy) string { return p.ID },
+			clone: func(p TokenPolicy) TokenPolicy { return p },
+		},
 	}
 }
 
@@ -70,6 +89,8 @@ func (c *readCache) clear() {
 		return
 	}
 	c.rrsets.clear()
+	c.tokens.clear()
+	c.policies.clear()
 }
 
 // invalidateRRsets drops the RRsets of a domain.
@@ -78,6 +99,22 @@ func (c *readCache) invalidateRRsets(domain string) {
 		return
 	}
 	c.rrsets.invalidate(domain)
+}
+
+// invalidateTokens drops the tokens.
+func (c *readCache) invalidateTokens() {
+	if c == nil {
+		return
+	}
+	c.tokens.invalidate("")
+}
+
+// invalidatePolicies drops the policies of a token.
+func (c *readCache) invalidatePolicies(tokenID string) {
+	if c == nil {
+		return
+	}
+	c.policies.invalidate(tokenID)
 }
 
 // rrsetKey identifies an RRset within its domain.

@@ -90,7 +90,7 @@ The deSEC API enforces rate limits. The provider automatically retries requests 
 
 To prevent bursts of concurrent Terraform operations from exhausting deSEC rate limit buckets, the provider serializes API requests by default: domain-scoped requests (RRset operations, per-domain zone operations) are serialized per domain, and global DNS operations (domain creation/listing) share a single lock. This ensures at most one in-flight request per domain at a time, fully respecting the ` + "`" + `dns_api_per_domain_expensive` + "`" + ` (2/s per domain) and ` + "`" + `dns_api_expensive` + "`" + ` (10/s global) limits regardless of Terraform's parallelism setting. Serialization can be disabled via ` + "`" + `serialize_requests = false` + "`" + ` if you manage concurrency externally (e.g. via ` + "`" + `-parallelism=1` + "`" + `).
 
-If you manage many RRsets, set ` + "`" + `read_cache = true` + "`" + ` to read each domain with one request instead of one request per RRset. This is opt-in for now, but may become the default in a future release. See [Reducing API Requests](guides/04-reducing-api-requests).`,
+If you manage many RRsets, tokens or token policies, set ` + "`" + `read_cache = true` + "`" + ` to read whole collections with one request instead of sending one request per object. This is opt-in for now, but may become the default in a future release. See [Reducing API Requests](guides/04-reducing-api-requests).`,
 		Attributes: map[string]schema.Attribute{
 			"api_token": schema.StringAttribute{
 				MarkdownDescription: "The deSEC API token. Can also be set via the `DESEC_API_TOKEN` environment variable.",
@@ -110,7 +110,7 @@ If you manage many RRsets, set ` + "`" + `read_cache = true` + "`" + ` to read e
 				Optional:            true,
 			},
 			"read_cache": schema.BoolAttribute{
-				MarkdownDescription: "Read all RRsets of a domain with one request and keep them in memory for the rest of the run, instead of sending one request per RRset. Defaults to `false`. See [Reducing API Requests](guides/04-reducing-api-requests) for the savings and when not to use it. **Note:** the read cache may become the default in a future release. You would then opt out with `read_cache = false`.",
+				MarkdownDescription: "Read all RRsets of a domain, all tokens, and all policies of a token with one request each and keep them in memory for the rest of the run, instead of sending one request per object. Defaults to `false`. See [Reducing API Requests](guides/04-reducing-api-requests) for the savings and when not to use it. **Note:** the read cache may become the default in a future release. You would then opt out with `read_cache = false`.",
 				Optional:            true,
 			},
 		},

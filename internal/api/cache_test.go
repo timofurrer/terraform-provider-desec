@@ -12,6 +12,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -484,4 +485,128 @@ func TestReadCache_bypassed(t *testing.T) {
 		}
 	}
 	assertRequests(t, srv, listRequest, listRequest+"?subname=host-0")
+}
+
+// seedToken creates a token with a policy using a client of its own, which it
+// returns together with them.
+func seedToken(t *testing.T, srv *fake.Server) (*api.Client, *api.Token, *api.TokenPolicy) {
+	t.Helper()
+	c := api.NewClient(srv.URL(), srv.Token())
+	tok, err := c.CreateToken(t.Context(), api.CreateTokenOptions{AllowedSubnets: []string{"192.0.2.0/24"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := c.CreateTokenPolicy(t.Context(), tok.ID, api.CreateTokenPolicyOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.ResetRequests()
+	return c, tok, policy
+}
+
+func policiesRequest(tokenID string) string {
+	return "GET /auth/tokens/" + tokenID + "/policies/rrsets/"
+}
+
+func TestReadCache_tokens(t *testing.T) {
+	srv, cached := newTestClient(t, api.WithReadCache(true))
+	uncached, tok, policy := seedToken(t, srv)
+	_, other, _ := seedToken(t, srv)
+
+	for _, id := range []string{tok.ID, tok.ID, other.ID} {
+		want, err := uncached.GetToken(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := cached.GetToken(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("got %+v, want %+v", got, want)
+		}
+		got.AllowedSubnets[0] = "changed" // must not end up in the cache
+	}
+	wantPolicy, err := uncached.GetTokenPolicy(t.Context(), tok.ID, policy.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.ResetRequests()
+	for range 2 {
+		got, err := cached.GetTokenPolicy(t.Context(), tok.ID, policy.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, wantPolicy) {
+			t.Errorf("got %+v, want %+v", got, wantPolicy)
+		}
+	}
+	if _, err := cached.GetToken(t.Context(), other.ID); err != nil {
+		t.Fatal(err)
+	}
+	assertRequests(t, srv, policiesRequest(tok.ID))
+}
+
+func TestReadCache_tokenWritesInvalidate(t *testing.T) {
+	tests := []struct {
+		name             string
+		write            func(ctx context.Context, c *api.Client, tokenID, policyID string) error
+		tokens, policies bool // whether they are listed again afterwards
+	}{
+		{"CreateToken", func(ctx context.Context, c *api.Client, _, _ string) error {
+			_, err := c.CreateToken(ctx, api.CreateTokenOptions{})
+			return err
+		}, true, false},
+		{"UpdateToken", func(ctx context.Context, c *api.Client, tokenID, _ string) error {
+			_, err := c.UpdateToken(ctx, tokenID, api.UpdateTokenOptions{})
+			return err
+		}, true, false},
+		{"DeleteToken", func(ctx context.Context, c *api.Client, tokenID, _ string) error {
+			return c.DeleteToken(ctx, tokenID)
+		}, true, true},
+		{"CreateTokenPolicy", func(ctx context.Context, c *api.Client, tokenID, _ string) error {
+			domain := testDomain
+			_, err := c.CreateTokenPolicy(ctx, tokenID, api.CreateTokenPolicyOptions{Domain: &domain})
+			return err
+		}, false, true},
+		{"UpdateTokenPolicy", func(ctx context.Context, c *api.Client, tokenID, policyID string) error {
+			_, err := c.UpdateTokenPolicy(ctx, tokenID, policyID, api.UpdateTokenPolicyOptions{PermWrite: true})
+			return err
+		}, false, true},
+		{"DeleteTokenPolicy", func(ctx context.Context, c *api.Client, tokenID, policyID string) error {
+			return c.DeleteTokenPolicy(ctx, tokenID, policyID)
+		}, false, true},
+		{"CreateDomain", func(ctx context.Context, c *api.Client, _, _ string) error {
+			_, err := c.CreateDomain(ctx, api.CreateDomainOptions{Name: "example.org"})
+			return err
+		}, true, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv, c := newTestClient(t, api.WithReadCache(true))
+			_, tok, policy := seedToken(t, srv)
+			read := func() {
+				t.Helper()
+				if _, err := c.GetToken(t.Context(), tok.ID); err != nil && !api.IsNotFound(err) {
+					t.Fatal(err)
+				}
+				if _, err := c.GetTokenPolicy(t.Context(), tok.ID, policy.ID); err != nil && !api.IsNotFound(err) {
+					t.Fatal(err)
+				}
+			}
+
+			read()
+			if err := tt.write(t.Context(), c, tok.ID, policy.ID); err != nil {
+				t.Fatal(err)
+			}
+			srv.ResetRequests()
+			read()
+			if got := slices.Contains(srv.Requests(), "GET /auth/tokens/"); got != tt.tokens {
+				t.Errorf("tokens listed again: got %t, want %t", got, tt.tokens)
+			}
+			if got := slices.Contains(srv.Requests(), policiesRequest(tok.ID)); got != tt.policies {
+				t.Errorf("policies listed again: got %t, want %t", got, tt.policies)
+			}
+		})
+	}
 }
