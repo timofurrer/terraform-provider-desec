@@ -43,6 +43,8 @@ type tokenDataSourceModel struct {
 	AutoPolicy       types.Bool   `tfsdk:"auto_policy"`
 	MaxAge           types.String `tfsdk:"max_age"`
 	MaxUnusedPeriod  types.String `tfsdk:"max_unused_period"`
+	ExpiresAt        types.String `tfsdk:"expires_at"`
+	UnusedExpiresAt  types.String `tfsdk:"unused_expires_at"`
 }
 
 func (d *tokenDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -107,6 +109,14 @@ func (d *tokenDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, 
 				MarkdownDescription: "Maximum allowed period of disuse, or `null` if no limit is set.",
 				Computed:            true,
 			},
+			"expires_at": schema.StringAttribute{
+				MarkdownDescription: expiresAtDescription,
+				Computed:            true,
+			},
+			"unused_expires_at": schema.StringAttribute{
+				MarkdownDescription: unusedExpiresAtDescription,
+				Computed:            true,
+			},
 		},
 	}
 }
@@ -165,6 +175,11 @@ func (d *tokenDataSource) Read(ctx context.Context, req datasource.ReadRequest, 
 	} else {
 		data.MaxUnusedPeriod = types.StringNull()
 	}
+
+	expiresAt, unusedExpiresAt, expiryDiags := tokenExpiry(token)
+	resp.Diagnostics.Append(expiryDiags...)
+	data.ExpiresAt = expiresAt
+	data.UnusedExpiresAt = unusedExpiresAt
 
 	subnets, subnetDiags := types.ListValueFrom(ctx, types.StringType, token.AllowedSubnets)
 	resp.Diagnostics.Append(subnetDiags...)

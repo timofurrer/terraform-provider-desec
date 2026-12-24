@@ -46,6 +46,8 @@ type tokenEphemeralResourceModel struct {
 	AutoPolicy       types.Bool   `tfsdk:"auto_policy"`
 	MaxAge           types.String `tfsdk:"max_age"`
 	MaxUnusedPeriod  types.String `tfsdk:"max_unused_period"`
+	ExpiresAt        types.String `tfsdk:"expires_at"`
+	UnusedExpiresAt  types.String `tfsdk:"unused_expires_at"`
 	KeepOnClose      types.Bool   `tfsdk:"keep_on_close"`
 }
 
@@ -127,6 +129,14 @@ func (r *tokenEphemeralResource) Schema(_ context.Context, _ ephemeral.SchemaReq
 			"max_unused_period": ephemerals.StringAttribute{
 				MarkdownDescription: "Maximum allowed period of disuse before the token is invalidated (e.g. `\"30 00:00:00\"`). Set to `null` for no limit.",
 				Optional:            true,
+			},
+			"expires_at": ephemerals.StringAttribute{
+				MarkdownDescription: expiresAtDescription,
+				Computed:            true,
+			},
+			"unused_expires_at": ephemerals.StringAttribute{
+				MarkdownDescription: unusedExpiresAtDescription,
+				Computed:            true,
 			},
 			"keep_on_close": ephemerals.BoolAttribute{
 				MarkdownDescription: "When `true`, the token is not deleted when Terraform closes the ephemeral resource. Defaults to `false`.",
@@ -237,6 +247,11 @@ func tokenToEphemeralModel(ctx context.Context, t *api.Token, m *tokenEphemeralR
 	} else {
 		m.MaxUnusedPeriod = types.StringNull()
 	}
+
+	expiresAt, unusedExpiresAt, expiryDiags := tokenExpiry(t)
+	diags.Append(expiryDiags...)
+	m.ExpiresAt = expiresAt
+	m.UnusedExpiresAt = unusedExpiresAt
 
 	subnets, subnetDiags := types.ListValueFrom(ctx, types.StringType, t.AllowedSubnets)
 	diags.Append(subnetDiags...)

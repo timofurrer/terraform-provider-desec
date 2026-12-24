@@ -442,6 +442,85 @@ func TestAccTokenResource_MaxUnusedPeriod(t *testing.T) {
 	})
 }
 
+// TestAccTokenResource_Expiry verifies that the computed expiry timestamps
+// follow in-place changes of max_age and max_unused_period, and that the data
+// sources and the resource agree on them.
+func TestAccTokenResource_Expiry(t *testing.T) {
+	providerConfig, factories := newTestAccEnv(t)
+
+	// timeadd drops fractional seconds, hence it is applied to both sides.
+	config := func(limits string) string {
+		return fmt.Sprintf(`
+%s
+
+resource "desec_token" "test" {
+  name = "expiry-token"
+  %s
+}
+
+data "desec_token" "test" {
+  id = desec_token.test.id
+}
+
+data "desec_tokens" "all" {
+  depends_on = [desec_token.test]
+}
+
+locals {
+  listed = one([for t in data.desec_tokens.all.tokens : t if t.id == desec_token.test.id])
+}
+
+output "max_age_matches" {
+  value = desec_token.test.expires_at == null ? false : timecmp(timeadd(desec_token.test.expires_at, "0s"), timeadd(desec_token.test.created, "36h")) == 0
+}
+
+output "unused_matches" {
+  value = desec_token.test.unused_expires_at == null ? false : timecmp(timeadd(desec_token.test.unused_expires_at, "0s"), timeadd(desec_token.test.created, "1h")) == 0
+}
+
+output "sources_agree" {
+  value = alltrue([
+    for t in [data.desec_token.test, local.listed] :
+    t.expires_at == desec_token.test.expires_at && t.unused_expires_at == desec_token.test.unused_expires_at
+  ])
+}
+`, providerConfig, limits)
+	}
+	checks := func(maxAge, unused bool) []statecheck.StateCheck {
+		return []statecheck.StateCheck{
+			statecheck.ExpectKnownOutputValue("max_age_matches", knownvalue.Bool(maxAge)),
+			statecheck.ExpectKnownOutputValue("unused_matches", knownvalue.Bool(unused)),
+			statecheck.ExpectKnownOutputValue("sources_agree", knownvalue.Bool(true)),
+		}
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: factories,
+		Steps: []resource.TestStep{
+			{
+				Config:            config(`max_age = "10 00:00:00"`),
+				ConfigStateChecks: checks(false, false),
+			},
+			{
+				Config:            config(`max_age = "1 12:00:00"`),
+				ConfigStateChecks: checks(true, false),
+			},
+			{
+				Config:            config(`max_unused_period = "01:00:00"`),
+				ConfigStateChecks: append(checks(false, true), statecheck.ExpectKnownValue("desec_token.test", tfjsonpath.New("expires_at"), knownvalue.Null())),
+			},
+			{
+				Config: config(""),
+				ConfigStateChecks: append(checks(false, false),
+					statecheck.ExpectKnownValue("desec_token.test", tfjsonpath.New("expires_at"), knownvalue.Null()),
+					statecheck.ExpectKnownValue("desec_token.test", tfjsonpath.New("unused_expires_at"), knownvalue.Null()),
+				),
+			},
+		},
+	})
+}
+
 // TestAccTokenResource_UpdateName verifies that renaming a token updates the
 // name attribute without replacing the token.
 func TestAccTokenResource_UpdateName(t *testing.T) {
