@@ -39,6 +39,7 @@ output "token_valid" {
 - `allowed_subnets` (List of String) List of IP addresses or CIDR subnets that may authenticate using this token.
 - `auto_policy` (Boolean) Whether the token automatically creates a permissive scoping policy for each domain it creates.
 - `created` (String) Timestamp of token creation in ISO 8601 format.
+- `expires_at` (String) Timestamp in ISO 8601 format at which the token reaches its `max_age` (`created` + `max_age`), or `null` if `max_age` is not set. Does not take `max_unused_period` into account, see `unused_expires_at`.
 - `is_valid` (Boolean) Whether the token is currently valid (not expired).
 - `last_used` (String) Timestamp of when the token was last used, or `null` if it has never been used.
 - `max_age` (String) Maximum token lifetime as a duration string, or `null` if no age limit is set.
@@ -48,3 +49,4 @@ output "token_valid" {
 - `perm_create_domain` (Boolean) Whether this token may create new domains.
 - `perm_delete_domain` (Boolean) Whether this token may delete domains.
 - `perm_manage_tokens` (Boolean) Whether this token may manage tokens.
+- `unused_expires_at` (String) Timestamp in ISO 8601 format at which the token expires if it is not used again (`last_used` + `max_unused_period`, or `created` + `max_unused_period` if it has never been used), or `null` if `max_unused_period` is not set. Moves forward whenever the token is used.

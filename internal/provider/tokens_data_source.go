@@ -48,6 +48,8 @@ var tokenAttrTypes = map[string]attr.Type{
 	"auto_policy":        types.BoolType,
 	"max_age":            types.StringType,
 	"max_unused_period":  types.StringType,
+	"expires_at":         types.StringType,
+	"unused_expires_at":  types.StringType,
 }
 
 func (d *tokensDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -115,6 +117,14 @@ func (d *tokensDataSource) Schema(_ context.Context, _ datasource.SchemaRequest,
 						},
 						"max_unused_period": schema.StringAttribute{
 							MarkdownDescription: "Maximum allowed period of disuse, or `null` if no limit is set.",
+							Computed:            true,
+						},
+						"expires_at": schema.StringAttribute{
+							MarkdownDescription: expiresAtDescription,
+							Computed:            true,
+						},
+						"unused_expires_at": schema.StringAttribute{
+							MarkdownDescription: unusedExpiresAtDescription,
 							Computed:            true,
 						},
 					},
@@ -206,6 +216,9 @@ func tokenToAttrValues(ctx context.Context, t api.Token) (map[string]attr.Value,
 		maxUnusedPeriod = types.StringNull()
 	}
 
+	expiresAt, unusedExpiresAt, expiryDiags := tokenExpiry(&t)
+	diags.Append(expiryDiags...)
+
 	subnetsList, subnetDiags := types.ListValueFrom(ctx, types.StringType, t.AllowedSubnets)
 	diags.Append(subnetDiags...)
 	if diags.HasError() {
@@ -226,5 +239,7 @@ func tokenToAttrValues(ctx context.Context, t api.Token) (map[string]attr.Value,
 		"auto_policy":        types.BoolValue(t.AutoPolicy),
 		"max_age":            maxAge,
 		"max_unused_period":  maxUnusedPeriod,
+		"expires_at":         expiresAt,
+		"unused_expires_at":  unusedExpiresAt,
 	}, diags
 }

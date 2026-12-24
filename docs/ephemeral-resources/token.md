@@ -43,8 +43,10 @@ output "deploy_token" {
 ### Read-Only
 
 - `created` (String) Timestamp of token creation in ISO 8601 format.
+- `expires_at` (String) Timestamp in ISO 8601 format at which the token reaches its `max_age` (`created` + `max_age`), or `null` if `max_age` is not set. Does not take `max_unused_period` into account, see `unused_expires_at`.
 - `id` (String) The token's UUID.
 - `is_valid` (Boolean) Whether the token is currently valid (not expired).
 - `last_used` (String) Timestamp of when the token was last used, or `null` if it has never been used.
 - `owner` (String) Email address of the deSEC account that owns this token.
 - `token` (String, Sensitive) The token's secret value used to authenticate API requests.
+- `unused_expires_at` (String) Timestamp in ISO 8601 format at which the token expires if it is not used again (`last_used` + `max_unused_period`, or `created` + `max_unused_period` if it has never been used), or `null` if `max_unused_period` is not set. Moves forward whenever the token is used.
