@@ -6,7 +6,7 @@ description: |-
   Use this provider to declaratively manage:
   Domains — create and inspect DNS zones, including DNSSEC key material (deSEC domains API https://desec.readthedocs.io/en/latest/dns/domains.html)Resource Record Sets — manage any DNS record type at the zone apex or any subdomain (deSEC RRsets API https://desec.readthedocs.io/en/latest/dns/rrsets.html)API Tokens — create scoped, expiring authentication tokens with fine-grained IP allowlists and domain permissions (deSEC tokens API https://desec.readthedocs.io/en/latest/auth/tokens.html)Token Policies — define per-domain, per-subname, and per-type write permissions for tokens, including default catch-all policies
   Guides
-  Getting Started guides/01-getting-started — register a domain, access nameservers and DNSSEC material, and create DNS records.Migrating to TF with Bulk Import and Config Bootstrapping guides/02-migrating-with-bulk-import — discover existing resources and generate configuration to bring them under TF management.Auditing with List Resources guides/03-auditing-with-list-resources — enumerate domains, records, tokens, and policies in your deSEC account.
+  Getting Started guides/01-getting-started — register a domain, access nameservers and DNSSEC material, and create DNS records.Migrating to TF with Bulk Import and Config Bootstrapping guides/02-migrating-with-bulk-import — discover existing resources and generate configuration to bring them under TF management.Auditing with List Resources guides/03-auditing-with-list-resources — enumerate domains, records, tokens, and policies in your deSEC account.Reducing API Requests guides/04-reducing-api-requests — stay within deSEC's rate limits when you manage many records.
   Data Sources
   Read-only access is available for all of the above through matching data sources (desec_domain, desec_domains, desec_rrset, desec_rrsets, desec_token, desec_tokens, desec_token_policy, desec_token_policies), plus a desec_zonefile data source that exports a full RFC 1035 zone file.
   Ephemeral Resources
@@ -20,6 +20,7 @@ description: |-
   Rate Limiting
   The deSEC API enforces rate limits. The provider automatically retries requests that receive HTTP 429 responses, honouring the Retry-After header (up to 5 retries per request by default, configurable via max_retries). See the deSEC rate limits documentation https://desec.readthedocs.io/en/latest/rate-limits.html.
   To prevent bursts of concurrent Terraform operations from exhausting deSEC rate limit buckets, the provider serializes API requests by default: domain-scoped requests (RRset operations, per-domain zone operations) are serialized per domain, and global DNS operations (domain creation/listing) share a single lock. This ensures at most one in-flight request per domain at a time, fully respecting the dns_api_per_domain_expensive (2/s per domain) and dns_api_expensive (10/s global) limits regardless of Terraform's parallelism setting. Serialization can be disabled via serialize_requests = false if you manage concurrency externally (e.g. via -parallelism=1).
+  If you manage many RRsets, set read_cache = true to read each domain with one request instead of one request per RRset. This is opt-in for now, but may become the default in a future release. See Reducing API Requests guides/04-reducing-api-requests.
 ---
 
 # desec Provider
@@ -38,6 +39,7 @@ Use this provider to declaratively manage:
 - [Getting Started](guides/01-getting-started) — register a domain, access nameservers and DNSSEC material, and create DNS records.
 - [Migrating to TF with Bulk Import and Config Bootstrapping](guides/02-migrating-with-bulk-import) — discover existing resources and generate configuration to bring them under TF management.
 - [Auditing with List Resources](guides/03-auditing-with-list-resources) — enumerate domains, records, tokens, and policies in your deSEC account.
+- [Reducing API Requests](guides/04-reducing-api-requests) — stay within deSEC's rate limits when you manage many records.
 
 ### Data Sources
 
@@ -64,6 +66,8 @@ Read-only access is available for all of the above through matching data sources
 The deSEC API enforces rate limits. The provider automatically retries requests that receive HTTP 429 responses, honouring the `Retry-After` header (up to 5 retries per request by default, configurable via `max_retries`). See the [deSEC rate limits documentation](https://desec.readthedocs.io/en/latest/rate-limits.html).
 
 To prevent bursts of concurrent Terraform operations from exhausting deSEC rate limit buckets, the provider serializes API requests by default: domain-scoped requests (RRset operations, per-domain zone operations) are serialized per domain, and global DNS operations (domain creation/listing) share a single lock. This ensures at most one in-flight request per domain at a time, fully respecting the `dns_api_per_domain_expensive` (2/s per domain) and `dns_api_expensive` (10/s global) limits regardless of Terraform's parallelism setting. Serialization can be disabled via `serialize_requests = false` if you manage concurrency externally (e.g. via `-parallelism=1`).
+
+If you manage many RRsets, set `read_cache = true` to read each domain with one request instead of one request per RRset. This is opt-in for now, but may become the default in a future release. See [Reducing API Requests](guides/04-reducing-api-requests).
 
 ## Example Usage
 
@@ -221,4 +225,5 @@ output "managed_zonefile" {
 - `api_token` (String, Sensitive) The deSEC API token. Can also be set via the `DESEC_API_TOKEN` environment variable.
 - `api_url` (String) The deSEC API base URL. Defaults to `https://desec.io/api/v1`. Can also be set via the `DESEC_API_URL` environment variable. Can be overridden for custom endpoints or testing.
 - `max_retries` (Number) Maximum number of times a request that receives an HTTP 429 response is retried. Defaults to `5`.
+- `read_cache` (Boolean) Read all RRsets of a domain with one request and keep them in memory for the rest of the run, instead of sending one request per RRset. Defaults to `false`. See [Reducing API Requests](guides/04-reducing-api-requests) for the savings and when not to use it. **Note:** the read cache may become the default in a future release. You would then opt out with `read_cache = false`.
 - `serialize_requests` (Boolean) Serialize concurrent API requests to avoid hitting deSEC rate limits. When `true` (the default), domain-scoped requests are serialized per domain and global DNS requests share a single lock. Set to `false` only if you manage concurrency externally (e.g. via `-parallelism=1`).

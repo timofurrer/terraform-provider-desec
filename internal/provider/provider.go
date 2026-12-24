@@ -38,6 +38,7 @@ type desecProviderModel struct {
 	APIURL            types.String `tfsdk:"api_url"`
 	MaxRetries        types.Int64  `tfsdk:"max_retries"`
 	SerializeRequests types.Bool   `tfsdk:"serialize_requests"`
+	ReadCache         types.Bool   `tfsdk:"read_cache"`
 }
 
 func (p *desecProvider) Metadata(_ context.Context, _ provider.MetadataRequest, resp *provider.MetadataResponse) {
@@ -61,6 +62,7 @@ Use this provider to declaratively manage:
 - [Getting Started](guides/01-getting-started) — register a domain, access nameservers and DNSSEC material, and create DNS records.
 - [Migrating to TF with Bulk Import and Config Bootstrapping](guides/02-migrating-with-bulk-import) — discover existing resources and generate configuration to bring them under TF management.
 - [Auditing with List Resources](guides/03-auditing-with-list-resources) — enumerate domains, records, tokens, and policies in your deSEC account.
+- [Reducing API Requests](guides/04-reducing-api-requests) — stay within deSEC's rate limits when you manage many records.
 
 ### Data Sources
 
@@ -86,7 +88,9 @@ Read-only access is available for all of the above through matching data sources
 
 The deSEC API enforces rate limits. The provider automatically retries requests that receive HTTP 429 responses, honouring the ` + "`" + `Retry-After` + "`" + ` header (up to 5 retries per request by default, configurable via ` + "`" + `max_retries` + "`" + `). See the [deSEC rate limits documentation](https://desec.readthedocs.io/en/latest/rate-limits.html).
 
-To prevent bursts of concurrent Terraform operations from exhausting deSEC rate limit buckets, the provider serializes API requests by default: domain-scoped requests (RRset operations, per-domain zone operations) are serialized per domain, and global DNS operations (domain creation/listing) share a single lock. This ensures at most one in-flight request per domain at a time, fully respecting the ` + "`" + `dns_api_per_domain_expensive` + "`" + ` (2/s per domain) and ` + "`" + `dns_api_expensive` + "`" + ` (10/s global) limits regardless of Terraform's parallelism setting. Serialization can be disabled via ` + "`" + `serialize_requests = false` + "`" + ` if you manage concurrency externally (e.g. via ` + "`" + `-parallelism=1` + "`" + `).`,
+To prevent bursts of concurrent Terraform operations from exhausting deSEC rate limit buckets, the provider serializes API requests by default: domain-scoped requests (RRset operations, per-domain zone operations) are serialized per domain, and global DNS operations (domain creation/listing) share a single lock. This ensures at most one in-flight request per domain at a time, fully respecting the ` + "`" + `dns_api_per_domain_expensive` + "`" + ` (2/s per domain) and ` + "`" + `dns_api_expensive` + "`" + ` (10/s global) limits regardless of Terraform's parallelism setting. Serialization can be disabled via ` + "`" + `serialize_requests = false` + "`" + ` if you manage concurrency externally (e.g. via ` + "`" + `-parallelism=1` + "`" + `).
+
+If you manage many RRsets, set ` + "`" + `read_cache = true` + "`" + ` to read each domain with one request instead of one request per RRset. This is opt-in for now, but may become the default in a future release. See [Reducing API Requests](guides/04-reducing-api-requests).`,
 		Attributes: map[string]schema.Attribute{
 			"api_token": schema.StringAttribute{
 				MarkdownDescription: "The deSEC API token. Can also be set via the `DESEC_API_TOKEN` environment variable.",
@@ -103,6 +107,10 @@ To prevent bursts of concurrent Terraform operations from exhausting deSEC rate 
 			},
 			"serialize_requests": schema.BoolAttribute{
 				MarkdownDescription: "Serialize concurrent API requests to avoid hitting deSEC rate limits. When `true` (the default), domain-scoped requests are serialized per domain and global DNS requests share a single lock. Set to `false` only if you manage concurrency externally (e.g. via `-parallelism=1`).",
+				Optional:            true,
+			},
+			"read_cache": schema.BoolAttribute{
+				MarkdownDescription: "Read all RRsets of a domain with one request and keep them in memory for the rest of the run, instead of sending one request per RRset. Defaults to `false`. See [Reducing API Requests](guides/04-reducing-api-requests) for the savings and when not to use it. **Note:** the read cache may become the default in a future release. You would then opt out with `read_cache = false`.",
 				Optional:            true,
 			},
 		},
@@ -153,7 +161,11 @@ func (p *desecProvider) Configure(ctx context.Context, req provider.ConfigureReq
 	if !data.SerializeRequests.IsNull() && !data.SerializeRequests.IsUnknown() {
 		clientOpts = append(clientOpts, api.WithSerializeRequests(data.SerializeRequests.ValueBool()))
 	}
+	// Null and unknown both mean disabled.
+	clientOpts = append(clientOpts, api.WithReadCache(data.ReadCache.ValueBool()))
 
+	// The client holds the read cache, so it must be created here and never be shared
+	// between provider configurations.
 	client := api.NewClient(apiURL, apiToken, clientOpts...)
 	resp.DataSourceData = client
 	resp.ResourceData = client

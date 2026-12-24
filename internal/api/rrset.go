@@ -58,6 +58,8 @@ type CreateRRsetOptions struct {
 
 // CreateRRset creates a new RRset within a domain.
 func (c *Client) CreateRRset(ctx context.Context, domain string, opts CreateRRsetOptions) (*RRset, error) {
+	defer c.cache.invalidateRRsets(domain)
+
 	// Normalise subname for the JSON body (apex must be an empty string).
 	opts.Subname = rrsetSubnameForBody(opts.Subname)
 	resp, err := c.doLocked(ctx, http.MethodPost, fmt.Sprintf("/domains/%s/rrsets/", domain), domain, opts)
@@ -78,7 +80,18 @@ func (c *Client) CreateRRset(ctx context.Context, domain string, opts CreateRRse
 }
 
 // GetRRset retrieves a specific RRset by domain, subname, and type.
+// With the read cache enabled, it's looked up in the listing of the domain first.
 func (c *Client) GetRRset(ctx context.Context, domain, subname, rrtype string) (*RRset, error) {
+	if c.cache != nil {
+		rrset, found, err := c.cache.rrsets.get(ctx, domain, newRRsetKey(subname, rrtype))
+		if err != nil {
+			return nil, fmt.Errorf("getting rrset %s/%s/%s: %w", domain, subname, rrtype, err)
+		}
+		if found {
+			return &rrset, nil
+		}
+	}
+
 	resp, err := c.doLocked(ctx, http.MethodGet, rrsetPath(domain, subname, rrtype), domain, nil)
 	if err != nil {
 		return nil, fmt.Errorf("getting rrset %s/%s/%s: %w", domain, subname, rrtype, err)
@@ -102,10 +115,22 @@ type ListRRsetsOptions struct {
 	Subname *string `url:"subname,omitempty"`
 	// Type, when non-nil, filters results to RRsets of this DNS type.
 	Type *string `url:"type,omitempty"`
+	// SkipCache always asks the API. It must be set when the result decides what
+	// is written, because RRsets may have been changed by somebody else.
+	SkipCache bool `url:"-"`
 }
 
 // ListRRsets retrieves all RRsets in a domain, with optional subname and type filters.
+// With the read cache enabled, a listing without filters is shared with GetRRset.
 func (c *Client) ListRRsets(ctx context.Context, domain string, opts ListRRsetsOptions) ([]RRset, error) {
+	if c.cache != nil && opts == (ListRRsetsOptions{}) {
+		return c.cache.rrsets.all(ctx, domain)
+	}
+	return c.listRRsets(ctx, domain, opts)
+}
+
+// listRRsets is ListRRsets without the read cache.
+func (c *Client) listRRsets(ctx context.Context, domain string, opts ListRRsetsOptions) ([]RRset, error) {
 	params, err := query.Values(opts)
 	if err != nil {
 		return nil, fmt.Errorf("encoding list rrsets query params: %w", err)
@@ -128,6 +153,8 @@ type UpdateRRsetOptions struct {
 
 // UpdateRRset updates the TTL and records of an existing RRset.
 func (c *Client) UpdateRRset(ctx context.Context, domain, subname, rrtype string, opts UpdateRRsetOptions) (*RRset, error) {
+	defer c.cache.invalidateRRsets(domain)
+
 	resp, err := c.doLocked(ctx, http.MethodPatch, rrsetPath(domain, subname, rrtype), domain, opts)
 	if err != nil {
 		return nil, fmt.Errorf("updating rrset %s/%s/%s: %w", domain, subname, rrtype, err)
@@ -159,6 +186,8 @@ type BulkPutRRsetEntry struct {
 // Entries with an empty Records slice are deleted; others are created or updated.
 // Returns the RRsets that were created or updated (deletions are not included).
 func (c *Client) BulkPutRRsets(ctx context.Context, domain string, rrsets []BulkPutRRsetEntry) ([]RRset, error) {
+	defer c.cache.invalidateRRsets(domain)
+
 	entries := make([]BulkPutRRsetEntry, len(rrsets))
 	for i, rs := range rrsets {
 		e := BulkPutRRsetEntry{
@@ -192,6 +221,8 @@ func (c *Client) BulkPutRRsets(ctx context.Context, domain string, rrsets []Bulk
 
 // DeleteRRset deletes an RRset by domain, subname, and type.
 func (c *Client) DeleteRRset(ctx context.Context, domain, subname, rrtype string) error {
+	defer c.cache.invalidateRRsets(domain)
+
 	resp, err := c.doLocked(ctx, http.MethodDelete, rrsetPath(domain, subname, rrtype), domain, nil)
 	if err != nil {
 		return fmt.Errorf("deleting rrset %s/%s/%s: %w", domain, subname, rrtype, err)

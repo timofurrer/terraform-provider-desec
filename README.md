@@ -84,6 +84,13 @@ To run a specific test, use the `RUN` variable:
 make testacc RUN=TestAccDomainResource
 ```
 
+Enabling the provider's `read_cache` must not change how any resource behaves. Set
+`DESEC_TEST_READ_CACHE=1` to run the acceptance tests with the read cache enabled:
+
+```shell
+DESEC_TEST_READ_CACHE=1 make testacc
+```
+
 To run against the real deSEC API instead, set `DESEC_REAL_API=1` and provide
 a valid API token via `DESEC_API_TOKEN`. An optional `DESEC_API_URL` override
 is also supported (defaults to `https://desec.io/api/v1`):

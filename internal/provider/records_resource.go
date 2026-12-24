@@ -259,7 +259,7 @@ func (r *recordsResource) Create(ctx context.Context, req resource.CreateRequest
 	entries := rrsetsToPutEntries(rrsets)
 
 	if data.Exclusive.ValueBool() {
-		allRRsets, err := r.client.ListRRsets(ctx, domain, api.ListRRsetsOptions{})
+		allRRsets, err := r.client.ListRRsets(ctx, domain, api.ListRRsetsOptions{SkipCache: true})
 		if err != nil && !api.IsNotFound(err) {
 			resp.Diagnostics.AddError("Error Listing RRsets",
 				fmt.Sprintf("Unable to list RRsets for domain %q: %s", domain, err))
@@ -378,7 +378,7 @@ func (r *recordsResource) Update(ctx context.Context, req resource.UpdateRequest
 	entries := rrsetsToPutEntries(newRRsets)
 
 	if plan.Exclusive.ValueBool() {
-		allRRsets, err := r.client.ListRRsets(ctx, domain, api.ListRRsetsOptions{})
+		allRRsets, err := r.client.ListRRsets(ctx, domain, api.ListRRsetsOptions{SkipCache: true})
 		if err != nil && !api.IsNotFound(err) {
 			resp.Diagnostics.AddError("Error Listing RRsets",
 				fmt.Sprintf("Unable to list RRsets for domain %q: %s", domain, err))

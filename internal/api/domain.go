@@ -37,6 +37,8 @@ type CreateDomainOptions struct {
 
 // CreateDomain creates a new domain (DNS zone) in deSEC.
 func (c *Client) CreateDomain(ctx context.Context, opts CreateDomainOptions) (*Domain, error) {
+	defer c.cache.clear()
+
 	resp, err := c.doLocked(ctx, http.MethodPost, "/domains/", "", opts)
 	if err != nil {
 		return nil, fmt.Errorf("creating domain %q: %w", opts.Name, err)
@@ -99,6 +101,8 @@ func (c *Client) ListDomains(ctx context.Context, opts ListDomainsOptions) ([]Do
 
 // DeleteDomain deletes a domain by name.
 func (c *Client) DeleteDomain(ctx context.Context, name string) error {
+	defer c.cache.clear()
+
 	resp, err := c.doLocked(ctx, http.MethodDelete, "/domains/"+name+"/", name, nil)
 	if err != nil {
 		return fmt.Errorf("deleting domain %q: %w", name, err)
