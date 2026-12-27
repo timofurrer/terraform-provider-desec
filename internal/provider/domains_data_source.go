@@ -71,6 +71,7 @@ func (d *domainsDataSource) Schema(_ context.Context, _ datasource.SchemaRequest
 							MarkdownDescription: "Timestamp of last touch.",
 							Computed:            true,
 						},
+						"status": domainStatusSchema(),
 					},
 				},
 			},
@@ -116,17 +117,24 @@ func (d *domainsDataSource) Read(ctx context.Context, req datasource.ReadRequest
 		"created":     types.StringType,
 		"published":   types.StringType,
 		"touched":     types.StringType,
+		"status":      types.ObjectType{AttrTypes: domainStatusAttrTypes},
 	}
 	domainObjType := types.ObjectType{AttrTypes: domainObjAttrTypes}
 
 	domainObjs := make([]attr.Value, 0, len(domains))
 	for _, dom := range domains {
+		status, statusDiags := domainStatusToObject(ctx, dom.Status)
+		resp.Diagnostics.Append(statusDiags...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
 		obj, objDiags := types.ObjectValue(domainObjAttrTypes, map[string]attr.Value{
 			"name":        types.StringValue(dom.Name),
 			"minimum_ttl": types.Int64Value(int64(dom.MinimumTTL)),
 			"created":     types.StringValue(dom.Created),
 			"published":   types.StringValue(dom.Published),
 			"touched":     types.StringValue(dom.Touched),
+			"status":      status,
 		})
 		resp.Diagnostics.Append(objDiags...)
 		if resp.Diagnostics.HasError() {

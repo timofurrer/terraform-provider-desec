@@ -93,6 +93,30 @@ output "dnssec_dnskeys" {
 }
 ```
 
+### Check the Delegation
+
+deSEC checks at least once a day how each domain is delegated. The `desec_domain` data source returns
+the result, so that Terraform can warn you if something is wrong:
+
+```terraform
+data "desec_domain" "example" {
+  name = desec_domain.example.name
+}
+
+check "delegation" {
+  assert {
+    condition     = data.desec_domain.example.status.security_status == "secure"
+    error_message = "example.com is not securely delegated. Check the nameservers and DS records at your registrar."
+  }
+}
+```
+
+A warning is expected until you have entered the nameservers and DS records at your registrar, and
+deSEC has checked the domain again.
+
+-> **Note:** deSEC delegates domains under `dedyn.io` itself and doesn't check them, so leave this
+out for those.
+
 ## Step 3: Create DNS Records
 
 Use the `desec_rrset` resource to create individual DNS record sets. Each resource manages

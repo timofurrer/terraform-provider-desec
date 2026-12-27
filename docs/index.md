@@ -8,7 +8,7 @@ description: |-
   Guides
   Getting Started guides/01-getting-started — register a domain, access nameservers and DNSSEC material, and create DNS records.Migrating to TF with Bulk Import and Config Bootstrapping guides/02-migrating-with-bulk-import — discover existing resources and generate configuration to bring them under TF management.Auditing with List Resources guides/03-auditing-with-list-resources — enumerate domains, records, tokens, and policies in your deSEC account.Reducing API Requests guides/04-reducing-api-requests — stay within deSEC's rate limits when you manage many records.
   Data Sources
-  Read-only access is available for all of the above through matching data sources (desec_domain, desec_domains, desec_rrset, desec_rrsets, desec_token, desec_tokens, desec_token_policy, desec_token_policies), plus a desec_zonefile data source that exports a full RFC 1035 zone file.
+  Read-only access is available for all of the above through matching data sources (desec_domain, desec_domains, desec_rrset, desec_rrsets, desec_token, desec_tokens, desec_token_policy, desec_token_policies), plus a desec_zonefile data source that exports a full RFC 1035 zone file. The desec_domain and desec_domains data sources also report whether a domain is delegated to deSEC correctly and securely, and desec_account returns your account's domain limit.
   Ephemeral Resources
   ephemeral "desec_token" creates a short-lived token for use within a single Terraform/OpenTofu run. By default the token is deleted on close; set keep_on_close = true to retain it after the run completes.
   List Resources
@@ -43,7 +43,7 @@ Use this provider to declaratively manage:
 
 ### Data Sources
 
-Read-only access is available for all of the above through matching data sources (`desec_domain`, `desec_domains`, `desec_rrset`, `desec_rrsets`, `desec_token`, `desec_tokens`, `desec_token_policy`, `desec_token_policies`), plus a `desec_zonefile` data source that exports a full RFC 1035 zone file.
+Read-only access is available for all of the above through matching data sources (`desec_domain`, `desec_domains`, `desec_rrset`, `desec_rrsets`, `desec_token`, `desec_tokens`, `desec_token_policy`, `desec_token_policies`), plus a `desec_zonefile` data source that exports a full RFC 1035 zone file. The `desec_domain` and `desec_domains` data sources also report whether a domain is delegated to deSEC correctly and securely, and `desec_account` returns your account's domain limit.
 
 ### Ephemeral Resources
 
