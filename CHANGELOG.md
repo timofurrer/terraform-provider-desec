@@ -1,6 +1,14 @@
 ## Unreleased
 
-### IMPROVEMENTS (3 changes)
+### IMPROVEMENTS (6 changes)
+
+- `desec_token_policy` changes `subname` and `type` in place where deSEC allows it, so that the token
+  no longer lacks its permissions for a moment
+
+- The `desec_token` and `desec_tokens` data sources have the new attributes `mfa`, which tells login
+  tokens from API tokens, and `user_override`
+
+- TTLs above 86400, which deSEC rejects, are reported during plan
 
 - The `desec_domain` and `desec_domains` data sources have a new `status` attribute, which tells
   whether the domain is delegated to deSEC correctly, and secured with DNSSEC

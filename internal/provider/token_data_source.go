@@ -26,6 +26,15 @@ type tokenDataSource struct {
 	client *api.Client
 }
 
+// mfa and user_override are only available in data sources: they are always null
+// for tokens created by Terraform, as deSEC doesn't let clients set them.
+const (
+	tokenMFADescription = "Whether multi-factor authentication was completed for a login token, which deSEC creates when " +
+		"somebody logs in, e.g. to the web interface. `null` for API tokens."
+	tokenUserOverrideDescription = "Email address of the deSEC account that the token acts for, if that is not the `owner`. " +
+		"`null` for regular tokens."
+)
+
 // tokenDataSourceModel describes the data source data model.
 // Note: the token secret is never returned by the GET endpoint, so it is not
 // included here.
@@ -45,6 +54,8 @@ type tokenDataSourceModel struct {
 	MaxUnusedPeriod  types.String `tfsdk:"max_unused_period"`
 	ExpiresAt        types.String `tfsdk:"expires_at"`
 	UnusedExpiresAt  types.String `tfsdk:"unused_expires_at"`
+	MFA              types.Bool   `tfsdk:"mfa"`
+	UserOverride     types.String `tfsdk:"user_override"`
 }
 
 func (d *tokenDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -117,6 +128,14 @@ func (d *tokenDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, 
 				MarkdownDescription: unusedExpiresAtDescription,
 				Computed:            true,
 			},
+			"mfa": schema.BoolAttribute{
+				MarkdownDescription: tokenMFADescription,
+				Computed:            true,
+			},
+			"user_override": schema.StringAttribute{
+				MarkdownDescription: tokenUserOverrideDescription,
+				Computed:            true,
+			},
 		},
 	}
 }
@@ -180,6 +199,8 @@ func (d *tokenDataSource) Read(ctx context.Context, req datasource.ReadRequest, 
 	resp.Diagnostics.Append(expiryDiags...)
 	data.ExpiresAt = expiresAt
 	data.UnusedExpiresAt = unusedExpiresAt
+	data.MFA = types.BoolPointerValue(token.MFA)
+	data.UserOverride = types.StringPointerValue(token.UserOverride)
 
 	subnets, subnetDiags := types.ListValueFrom(ctx, types.StringType, token.AllowedSubnets)
 	resp.Diagnostics.Append(subnetDiags...)

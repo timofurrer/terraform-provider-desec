@@ -6,6 +6,7 @@ description: |-
   Manages a scoping policy for a deSEC API token.
   Token policies restrict which DNS records a token may write. A default policy (all of domain, subname, and type unset / null) must exist before any specific policies can be created, and it cannot be deleted while specific policies are still in place. Use depends_on to enforce this ordering in your configuration.
   If the token has auto_policy = true, deSEC has already created its default policy, and creating another one fails. Import the existing policy if you want to manage it. It must keep perm_write = false and cannot be deleted while auto_policy is on.
+  Changing subname or type updates the policy in place, unless another policy of the token still has the new scope. The policy is then replaced, and the token lacks its permissions for a moment.
 ---
 
 # desec_token_policy (Resource)
@@ -15,6 +16,8 @@ Manages a scoping policy for a deSEC API token.
 Token policies restrict which DNS records a token may write. A *default* policy (all of `domain`, `subname`, and `type` unset / `null`) must exist before any specific policies can be created, and it cannot be deleted while specific policies are still in place. Use `depends_on` to enforce this ordering in your configuration.
 
 If the token has `auto_policy = true`, deSEC has already created its default policy, and creating another one fails. Import the existing policy if you want to manage it. It must keep `perm_write = false` and cannot be deleted while `auto_policy` is on.
+
+Changing `subname` or `type` updates the policy in place, unless another policy of the token still has the new scope. The policy is then replaced, and the token lacks its permissions for a moment.
 
 ## Example Usage
 

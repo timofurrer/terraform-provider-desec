@@ -695,6 +695,13 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, &resp)
 }
 
+// AddToken adds a token that clients can't create, such as a login token.
+func (s *Server) AddToken(t api.Token) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.tokens[t.ID] = &t
+}
+
 // ensureAutoPolicy creates the restrictive default policy that auto_policy
 // requires, unless the token has a default policy already.
 func (s *Server) ensureAutoPolicy(t *api.Token) {
@@ -831,6 +838,21 @@ func (s *Server) listTokenPolicies(w http.ResponseWriter, r *http.Request) {
 	writePage(s, w, r, result)
 }
 
+const duplicatePolicyError = `{"non_field_errors":["Token policy with this Token, Domain, Subname and Type already exists."]}`
+
+// hasOtherPolicy reports whether the token has another policy with the same scope as p.
+func (s *Server) hasOtherPolicy(tokenID string, p *api.TokenPolicy) bool {
+	equal := func(a, b *string) bool {
+		return (a == nil) == (b == nil) && (a == nil || *a == *b)
+	}
+	for id, other := range s.policies[tokenID] {
+		if id != p.ID && equal(other.Domain, p.Domain) && equal(other.Subname, p.Subname) && equal(other.Type, p.Type) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) createTokenPolicy(w http.ResponseWriter, r *http.Request) {
 	tokenID := r.PathValue("id")
 
@@ -860,8 +882,8 @@ func (s *Server) createTokenPolicy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"detail":"A default policy must exist before specific policies can be created."}`, http.StatusBadRequest)
 		return
 	}
-	if isDefaultPolicy(incoming) && hasDefault {
-		http.Error(w, `{"non_field_errors":["The default policy already exists."]}`, http.StatusBadRequest)
+	if s.hasOtherPolicy(tokenID, incoming) {
+		http.Error(w, duplicatePolicyError, http.StatusBadRequest)
 		return
 	}
 
@@ -927,7 +949,16 @@ func (s *Server) updateTokenPolicy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"perm_write":["Must be false when auto_policy is in effect for the token."]}`, http.StatusBadRequest)
 		return
 	}
-	p.PermWrite = req.PermWrite
+	updated := &api.TokenPolicy{ID: policyID, Domain: req.Domain, Subname: req.Subname, Type: req.Type, PermWrite: req.PermWrite}
+	if isDefaultPolicy(p) != isDefaultPolicy(updated) {
+		http.Error(w, `{"non_field_errors":["Policy precedence: Can't disable default policy when there exists another policy."]}`, http.StatusBadRequest)
+		return
+	}
+	if s.hasOtherPolicy(tokenID, updated) {
+		http.Error(w, duplicatePolicyError, http.StatusBadRequest)
+		return
+	}
+	*p = *updated
 	writeJSON(w, http.StatusOK, p)
 }
 

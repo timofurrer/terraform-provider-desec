@@ -189,10 +189,11 @@ func (r *rrsetResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 				},
 			},
 			"ttl": schema.Int64Attribute{
-				MarkdownDescription: "The TTL (time-to-live) in seconds. Must be at least the domain's `minimum_ttl`.",
+				MarkdownDescription: "The TTL (time-to-live) in seconds. Must be at least the domain's `minimum_ttl`, and at most 86400 (one day).",
 				Required:            true,
 				Validators: []validator.Int64{
 					int64validator.AtLeast(1),
+					int64validator.AtMost(maxTTL),
 				},
 			},
 			"rdata": schema.SetAttribute{

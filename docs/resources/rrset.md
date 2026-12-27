@@ -88,7 +88,7 @@ resource "desec_rrset" "openpgpkey" {
 - `domain` (String) The domain name that this RRset belongs to.
 - `rdata` (Set of String) The set of RDATA strings. The format depends on the record type. For example, `A` records contain IPv4 addresses, `MX` records contain `priority hostname.` pairs.
 - `subname` (String) The subdomain part of the RRset name. Use `@` or `""` for the zone apex (root of the domain).
-- `ttl` (Number) The TTL (time-to-live) in seconds. Must be at least the domain's `minimum_ttl`.
+- `ttl` (Number) The TTL (time-to-live) in seconds. Must be at least the domain's `minimum_ttl`, and at most 86400 (one day).
 - `type` (String) The DNS record type (e.g. `A`, `AAAA`, `CNAME`, `MX`, `TXT`). Must be uppercase.
 
 ### Read-Only

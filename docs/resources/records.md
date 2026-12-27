@@ -151,7 +151,7 @@ Required:
 
 - `rdata` (Set of String) RDATA values in presentation format.
 - `subname` (String) The subdomain component. Use `""` or `"@"` for the zone apex.
-- `ttl` (Number) Time-to-live in seconds.
+- `ttl` (Number) Time-to-live in seconds. Must be at least the domain's `minimum_ttl`, and at most 86400 (one day).
 - `type` (String) The DNS record type (e.g. `A`, `AAAA`, `MX`, `TXT`). Must be uppercase.
 
 ## Import

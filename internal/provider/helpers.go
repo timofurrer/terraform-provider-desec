@@ -40,6 +40,10 @@ func nullableBool(b types.Bool) *bool {
 	return &v
 }
 
+// maxTTL is the highest TTL that deSEC accepts, which is one day. The lowest one
+// depends on the domain.
+const maxTTL = 86400
+
 // canonicalRecord returns a comparison key for a single record value of the
 // given type. deSEC returns records in its own presentation format, e.g. with
 // compressed IPv6 addresses, lowercase digests or unquoted SVCB parameters.
