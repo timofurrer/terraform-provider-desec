@@ -24,6 +24,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/timofurrer/terraform-provider-desec/internal/api"
 )
 
@@ -131,31 +132,34 @@ func (r *recordsResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				PlanModifiers: []planmodifier.Set{
 					recordsSetModifier{},
 				},
+				// The nested attributes are required, but declared as optional and
+				// checked in ValidateConfig: the framework mistakes the attributes
+				// of an element that is unknown as a whole for missing ones.
 				NestedObject: schema.NestedAttributeObject{
 					Attributes: map[string]schema.Attribute{
 						"subname": schema.StringAttribute{
 							CustomType:          subnameStringType{},
-							MarkdownDescription: "The subdomain component. Use `\"\"` or `\"@\"` for the zone apex.",
-							Required:            true,
+							MarkdownDescription: "Required. The subdomain component. Use `\"\"` or `\"@\"` for the zone apex.",
+							Optional:            true,
 						},
 						"type": schema.StringAttribute{
-							MarkdownDescription: "The DNS record type (e.g. `A`, `AAAA`, `MX`, `TXT`). Must be uppercase.",
-							Required:            true,
+							MarkdownDescription: "Required. The DNS record type (e.g. `A`, `AAAA`, `MX`, `TXT`). Must be uppercase.",
+							Optional:            true,
 							Validators: []validator.String{
 								stringvalidator.RegexMatches(regexp.MustCompile(`^[A-Z][A-Z0-9]*$`), "must be an uppercase DNS record type (e.g. A, AAAA, MX, TXT)"),
 							},
 						},
 						"ttl": schema.Int64Attribute{
-							MarkdownDescription: "Time-to-live in seconds. Must be at least the domain's `minimum_ttl`, and at most 86400 (one day).",
-							Required:            true,
+							MarkdownDescription: "Required. Time-to-live in seconds. Must be at least the domain's `minimum_ttl`, and at most 86400 (one day).",
+							Optional:            true,
 							Validators: []validator.Int64{
 								int64validator.AtLeast(1),
 								int64validator.AtMost(maxTTL),
 							},
 						},
 						"rdata": schema.SetAttribute{
-							MarkdownDescription: "RDATA values in presentation format.",
-							Required:            true,
+							MarkdownDescription: "Required. RDATA values in presentation format.",
+							Optional:            true,
 							ElementType:         types.StringType,
 						},
 					},
@@ -201,8 +205,7 @@ func (r *recordsResource) ValidateConfig(ctx context.Context, req resource.Valid
 	}
 
 	if recordsSet {
-		var models []recordsRRsetModel
-		diags := data.RRsets.ElementsAs(ctx, &models, false)
+		models, diags := knownRecordsRRsets(ctx, data.RRsets)
 		resp.Diagnostics.Append(diags...)
 		if resp.Diagnostics.HasError() {
 			return
@@ -230,6 +233,35 @@ func (r *recordsResource) ValidateConfig(ctx context.Context, req resource.Valid
 			seen[k] = true
 		}
 	}
+}
+
+// knownRecordsRRsets returns the elements of rrsets that are not unknown as a
+// whole, and reports missing attributes of these elements.
+func knownRecordsRRsets(ctx context.Context, set types.Set) ([]recordsRRsetModel, diag.Diagnostics) {
+	var diags diag.Diagnostics
+	var objects []types.Object
+	diags.Append(set.ElementsAs(ctx, &objects, false)...)
+
+	var models []recordsRRsetModel
+	for _, obj := range objects {
+		if obj.IsUnknown() {
+			continue
+		}
+		if obj.IsNull() {
+			diags.AddAttributeError(path.Root("rrsets"), "Invalid RRset", "An element of \"rrsets\" must not be null.")
+			continue
+		}
+		for _, name := range []string{"subname", "type", "ttl", "rdata"} {
+			if obj.Attributes()[name].IsNull() {
+				diags.AddAttributeError(path.Root("rrsets"), "Missing Configuration for Required Attribute",
+					fmt.Sprintf("The attribute %q of an element of \"rrsets\" is required, but not set: %s", name, obj))
+			}
+		}
+		var m recordsRRsetModel
+		diags.Append(obj.As(ctx, &m, basetypes.ObjectAsOptions{})...)
+		models = append(models, m)
+	}
+	return models, diags
 }
 
 func (r *recordsResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
@@ -762,8 +794,21 @@ func apiRRsetsToSet(ctx context.Context, rrsets []api.RRset) (types.Set, diag.Di
 }
 
 func recordsSetToAPIRRsets(ctx context.Context, set types.Set) ([]api.RRset, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	// Unknown values would be taken for zero values, e.g. an unknown subname for the apex.
+	value, err := set.ToTerraformValue(ctx)
+	if err != nil {
+		diags.AddError("Invalid RRsets", fmt.Sprintf("Unable to convert the RRsets: %s", err))
+		return nil, diags
+	}
+	if !value.IsFullyKnown() {
+		diags.AddError("Unknown RRsets", "The RRsets contain values that are not known yet.")
+		return nil, diags
+	}
+
 	var models []recordsRRsetModel
-	diags := set.ElementsAs(ctx, &models, false)
+	diags.Append(set.ElementsAs(ctx, &models, false)...)
 	if diags.HasError() {
 		return nil, diags
 	}

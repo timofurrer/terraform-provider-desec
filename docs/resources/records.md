@@ -147,12 +147,12 @@ Format and ordering differences (comments, whitespace, record ordering) are supp
 <a id="nestedatt--rrsets"></a>
 ### Nested Schema for `rrsets`
 
-Required:
+Optional:
 
-- `rdata` (Set of String) RDATA values in presentation format.
-- `subname` (String) The subdomain component. Use `""` or `"@"` for the zone apex.
-- `ttl` (Number) Time-to-live in seconds. Must be at least the domain's `minimum_ttl`, and at most 86400 (one day).
-- `type` (String) The DNS record type (e.g. `A`, `AAAA`, `MX`, `TXT`). Must be uppercase.
+- `rdata` (Set of String) Required. RDATA values in presentation format.
+- `subname` (String) Required. The subdomain component. Use `""` or `"@"` for the zone apex.
+- `ttl` (Number) Required. Time-to-live in seconds. Must be at least the domain's `minimum_ttl`, and at most 86400 (one day).
+- `type` (String) Required. The DNS record type (e.g. `A`, `AAAA`, `MX`, `TXT`). Must be uppercase.
 
 ## Import
 
