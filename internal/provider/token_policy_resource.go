@@ -23,6 +23,7 @@ import (
 var _ resource.Resource = (*tokenPolicyResource)(nil)
 var _ resource.ResourceWithImportState = (*tokenPolicyResource)(nil)
 var _ resource.ResourceWithIdentity = (*tokenPolicyResource)(nil)
+var _ resource.ResourceWithModifyPlan = (*tokenPolicyResource)(nil)
 
 // tokenPolicyIdentityModel describes the identity of a token policy resource.
 type tokenPolicyIdentityModel struct {
@@ -78,7 +79,9 @@ func (r *tokenPolicyResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"are still in place. Use `depends_on` to enforce this ordering in your configuration.\n\n" +
 			"If the token has `auto_policy = true`, deSEC has already created its default policy, and creating " +
 			"another one fails. Import the existing policy if you want to manage it. It must keep " +
-			"`perm_write = false` and cannot be deleted while `auto_policy` is on.",
+			"`perm_write = false` and cannot be deleted while `auto_policy` is on.\n\n" +
+			"Changing `subname` or `type` updates the policy in place, unless another policy of the token still has the " +
+			"new scope. The policy is then replaced, and the token lacks its permissions for a moment.",
 
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
@@ -105,16 +108,10 @@ func (r *tokenPolicyResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"subname": schema.StringAttribute{
 				MarkdownDescription: "Subname (subdomain label) this policy applies to. Use `\"\"` for the zone apex: unlike in `desec_rrset`, `@` is not accepted. Omit or set to `null` to match any subname.",
 				Optional:            true,
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
 			},
 			"type": schema.StringAttribute{
 				MarkdownDescription: "DNS record type this policy applies to (e.g. `A`, `AAAA`, `TXT`). Omit or set to `null` to match any type.",
 				Optional:            true,
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
 			},
 			"perm_write": schema.BoolAttribute{
 				MarkdownDescription: "Whether this policy grants write permission. Defaults to `false`.",
@@ -141,6 +138,62 @@ func (r *tokenPolicyResource) Configure(_ context.Context, req resource.Configur
 		return
 	}
 	r.client = client
+}
+
+// ModifyPlan replaces the policy if deSEC can't change its subname and type in
+// place, i.e. if it becomes or stops being the default policy, or if another
+// policy has the new scope at the moment. The latter happens if policies swap
+// their scopes, e.g. because they are created with count and the order changed.
+//
+// A new domain always replaces the policy: deSEC deletes the policies of a
+// domain along with it, so there may be nothing left to update.
+func (r *tokenPolicyResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() || r.client == nil {
+		return
+	}
+
+	var plan, state tokenPolicyResourceModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	if plan.Subname.Equal(state.Subname) && plan.Type.Equal(state.Type) {
+		return
+	}
+	if !plan.TokenID.Equal(state.TokenID) || !plan.Domain.Equal(state.Domain) {
+		return // replaced already
+	}
+
+	replace := func() {
+		resp.RequiresReplace.Append(path.Root("subname"), path.Root("type"))
+	}
+	if plan.Subname.IsUnknown() || plan.Type.IsUnknown() || plan.isDefault() || state.isDefault() {
+		replace()
+		return
+	}
+
+	policies, err := r.client.ListTokenPolicies(ctx, state.TokenID.ValueString())
+	if err != nil {
+		resp.Diagnostics.AddError("Error Listing Token Policies",
+			fmt.Sprintf("Unable to check whether the policy %q can be updated in place: %s", state.ID.ValueString(), err))
+		return
+	}
+	for _, p := range policies {
+		var other tokenPolicyResourceModel
+		tokenPolicyToModel(&p, &other)
+		if !other.ID.Equal(state.ID) && other.Domain.Equal(plan.Domain) &&
+			other.Subname.Equal(plan.Subname) && other.Type.Equal(plan.Type) {
+			replace()
+			return
+		}
+	}
+}
+
+// isDefault reports whether the policy is the default (catch-all) policy.
+func (m tokenPolicyResourceModel) isDefault() bool {
+	return m.Domain.IsNull() && m.Subname.IsNull() && m.Type.IsNull()
 }
 
 func (r *tokenPolicyResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
@@ -223,6 +276,9 @@ func (r *tokenPolicyResource) Update(ctx context.Context, req resource.UpdateReq
 		state.TokenID.ValueString(),
 		state.ID.ValueString(),
 		api.UpdateTokenPolicyOptions{
+			Domain:    nullableString(data.Domain),
+			Subname:   nullableString(data.Subname),
+			Type:      nullableString(data.Type),
 			PermWrite: data.PermWrite.ValueBool(),
 		},
 	)

@@ -44,9 +44,11 @@ output "token_valid" {
 - `last_used` (String) Timestamp of when the token was last used, or `null` if it has never been used.
 - `max_age` (String) Maximum token lifetime as a duration string, or `null` if no age limit is set.
 - `max_unused_period` (String) Maximum allowed period of disuse, or `null` if no limit is set.
+- `mfa` (Boolean) Whether multi-factor authentication was completed for a login token, which deSEC creates when somebody logs in, e.g. to the web interface. `null` for API tokens.
 - `name` (String) Human-readable token name.
 - `owner` (String) Email address of the deSEC account that owns this token.
 - `perm_create_domain` (Boolean) Whether this token may create new domains.
 - `perm_delete_domain` (Boolean) Whether this token may delete domains.
 - `perm_manage_tokens` (Boolean) Whether this token may manage tokens.
 - `unused_expires_at` (String) Timestamp in ISO 8601 format at which the token expires if it is not used again (`last_used` + `max_unused_period`, or `created` + `max_unused_period` if it has never been used), or `null` if `max_unused_period` is not set. Moves forward whenever the token is used.
+- `user_override` (String) Email address of the deSEC account that the token acts for, if that is not the `owner`. `null` for regular tokens.

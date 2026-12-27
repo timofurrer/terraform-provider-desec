@@ -33,9 +33,14 @@ type CreateTokenPolicyOptions struct {
 }
 
 // UpdateTokenPolicyOptions are the body parameters for UpdateTokenPolicy.
-// The API also accepts changes to the scope, but the provider replaces the policy instead.
+// The scope is always sent, with nil being an explicit JSON null as in
+// CreateTokenPolicyOptions. The API rejects a scope that another policy of the
+// token has, and turning the default policy into a specific one or vice versa.
 type UpdateTokenPolicyOptions struct {
-	PermWrite bool `json:"perm_write"`
+	Domain    *string `json:"domain"`
+	Subname   *string `json:"subname"`
+	Type      *string `json:"type"`
+	PermWrite bool    `json:"perm_write"`
 }
 
 // tokenPoliciesPath returns the base path for a token's policy collection.
@@ -111,7 +116,7 @@ func (c *Client) ListTokenPolicies(ctx context.Context, tokenID string) ([]Token
 	return policies, nil
 }
 
-// UpdateTokenPolicy modifies the perm_write flag of an existing token policy.
+// UpdateTokenPolicy modifies the scope and the perm_write flag of an existing token policy.
 func (c *Client) UpdateTokenPolicy(ctx context.Context, tokenID, policyID string, opts UpdateTokenPolicyOptions) (*TokenPolicy, error) {
 	defer c.cache.invalidatePolicies(tokenID)
 

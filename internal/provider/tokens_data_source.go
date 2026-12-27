@@ -50,6 +50,8 @@ var tokenAttrTypes = map[string]attr.Type{
 	"max_unused_period":  types.StringType,
 	"expires_at":         types.StringType,
 	"unused_expires_at":  types.StringType,
+	"mfa":                types.BoolType,
+	"user_override":      types.StringType,
 }
 
 func (d *tokensDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -125,6 +127,14 @@ func (d *tokensDataSource) Schema(_ context.Context, _ datasource.SchemaRequest,
 						},
 						"unused_expires_at": schema.StringAttribute{
 							MarkdownDescription: unusedExpiresAtDescription,
+							Computed:            true,
+						},
+						"mfa": schema.BoolAttribute{
+							MarkdownDescription: tokenMFADescription,
+							Computed:            true,
+						},
+						"user_override": schema.StringAttribute{
+							MarkdownDescription: tokenUserOverrideDescription,
 							Computed:            true,
 						},
 					},
@@ -241,5 +251,7 @@ func tokenToAttrValues(ctx context.Context, t api.Token) (map[string]attr.Value,
 		"max_unused_period":  maxUnusedPeriod,
 		"expires_at":         expiresAt,
 		"unused_expires_at":  unusedExpiresAt,
+		"mfa":                types.BoolPointerValue(t.MFA),
+		"user_override":      types.StringPointerValue(t.UserOverride),
 	}, diags
 }

@@ -146,10 +146,11 @@ func (r *recordsResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 							},
 						},
 						"ttl": schema.Int64Attribute{
-							MarkdownDescription: "Time-to-live in seconds.",
+							MarkdownDescription: "Time-to-live in seconds. Must be at least the domain's `minimum_ttl`, and at most 86400 (one day).",
 							Required:            true,
 							Validators: []validator.Int64{
 								int64validator.AtLeast(1),
+								int64validator.AtMost(maxTTL),
 							},
 						},
 						"rdata": schema.SetAttribute{
@@ -193,6 +194,10 @@ func (r *recordsResource) ValidateConfig(ctx context.Context, req resource.Valid
 			"Exactly one of \"zonefile\" or \"rrsets\" must be specified.",
 		)
 		return
+	}
+
+	if zonefileSet {
+		validateZonefileTTLs(data, resp)
 	}
 
 	if recordsSet {
@@ -471,6 +476,28 @@ func (r *recordsResource) setStateAfterWrite(ctx context.Context, data *recordsR
 
 func isApexNS(subname, rrtype string) bool {
 	return subname == "" && rrtype == "NS"
+}
+
+// validateZonefileTTLs reports RRsets whose TTL is too high for deSEC. Syntax
+// errors are left to the apply, which reports them.
+func validateZonefileTTLs(data recordsResourceModel, resp *resource.ValidateConfigResponse) {
+	// The domain is unknown if it refers to a resource. A placeholder does the
+	// job then, except for fully qualified names, which are skipped.
+	domain := "domain.invalid"
+	if !data.Domain.IsUnknown() {
+		domain = data.Domain.ValueString()
+	}
+	rrsets, err := parseZonefile(data.Zonefile.ValueString(), domain)
+	if err != nil {
+		return
+	}
+	for _, rs := range rrsets {
+		if rs.TTL > maxTTL {
+			resp.Diagnostics.AddAttributeError(path.Root("zonefile"), "Invalid TTL",
+				fmt.Sprintf("The TTL of the %s RRset with subname %q is %d, but deSEC accepts at most %d (one day).",
+					rs.Type, rs.Subname, rs.TTL, maxTTL))
+		}
+	}
 }
 
 func parseZonefile(zonefile, domain string) ([]api.RRset, error) {
