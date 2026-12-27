@@ -16,6 +16,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/timofurrer/terraform-provider-desec/internal/api"
 )
@@ -88,7 +89,7 @@ func (r *tokenResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 				},
 			},
 			"name": schema.StringAttribute{
-				MarkdownDescription: "Human-readable token name for reference purposes. Maximum 178 characters.",
+				MarkdownDescription: "Human-readable token name for reference purposes. Maximum 64 characters.",
 				Optional:            true,
 				Computed:            true,
 				PlanModifiers: []planmodifier.String{
@@ -150,7 +151,7 @@ func (r *tokenResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 				},
 			},
 			"allowed_subnets": schema.ListAttribute{
-				MarkdownDescription: "List of IP addresses or CIDR subnets that may authenticate using this token. Defaults to `[\"0.0.0.0/0\", \"::/0\"]` (unrestricted).",
+				MarkdownDescription: "List of IP addresses or CIDR subnets that may authenticate using this token. Defaults to `[\"0.0.0.0/0\", \"::/0\"]` (unrestricted). An empty list denies access from everywhere.",
 				Optional:            true,
 				Computed:            true,
 				ElementType:         types.StringType,
@@ -159,7 +160,7 @@ func (r *tokenResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 				},
 			},
 			"auto_policy": schema.BoolAttribute{
-				MarkdownDescription: "When `true`, automatically creates a permissive scoping policy for each domain created with this token.",
+				MarkdownDescription: "When `true`, automatically creates a permissive scoping policy for each domain created with this token. This requires a restrictive default policy: deSEC creates one if the token has none, and refuses to delete it or make it permissive while `auto_policy` is on. To manage that policy with `desec_token_policy`, import it instead of creating another one.",
 				Optional:            true,
 				Computed:            true,
 				PlanModifiers: []planmodifier.Bool{
@@ -167,12 +168,14 @@ func (r *tokenResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 				},
 			},
 			"max_age": schema.StringAttribute{
-				MarkdownDescription: "Maximum token lifetime as a duration string (e.g. `\"365 00:00:00\"`). Set to `null` for no age limit.",
+				MarkdownDescription: "Maximum token lifetime as a duration string (e.g. `\"365 00:00:00\"`). " + durationFormatDescription + " Set to `null` for no age limit.",
 				Optional:            true,
+				Validators:          []validator.String{durationValidator{}},
 			},
 			"max_unused_period": schema.StringAttribute{
-				MarkdownDescription: "Maximum allowed period of disuse before the token is invalidated (e.g. `\"30 00:00:00\"`). Set to `null` for no limit.",
+				MarkdownDescription: "Maximum allowed period of disuse before the token is invalidated (e.g. `\"30 00:00:00\"`). " + durationFormatDescription + " Set to `null` for no limit.",
 				Optional:            true,
+				Validators:          []validator.String{durationValidator{}},
 			},
 			"expires_at": schema.StringAttribute{
 				MarkdownDescription: expiresAtDescription,
@@ -361,24 +364,18 @@ func tokenToModel(ctx context.Context, t *api.Token, m *tokenResourceModel, pres
 		m.LastUsed = types.StringNull()
 	}
 
-	if t.MaxAge != nil {
-		m.MaxAge = types.StringValue(*t.MaxAge)
-	} else {
-		m.MaxAge = types.StringNull()
-	}
+	m.MaxAge = reconcileDuration(m.MaxAge, t.MaxAge)
 
-	if t.MaxUnusedPeriod != nil {
-		m.MaxUnusedPeriod = types.StringValue(*t.MaxUnusedPeriod)
-	} else {
-		m.MaxUnusedPeriod = types.StringNull()
-	}
+	m.MaxUnusedPeriod = reconcileDuration(m.MaxUnusedPeriod, t.MaxUnusedPeriod)
 
 	expiresAt, unusedExpiresAt, expiryDiags := tokenExpiry(t)
 	diags.Append(expiryDiags...)
 	m.ExpiresAt = expiresAt
 	m.UnusedExpiresAt = unusedExpiresAt
 
-	subnets, subnetDiags := types.ListValueFrom(ctx, types.StringType, t.AllowedSubnets)
+	priorSubnets, priorDiags := subnetsFromList(ctx, m.AllowedSubnets)
+	diags.Append(priorDiags...)
+	subnets, subnetDiags := types.ListValueFrom(ctx, types.StringType, reconcileSubnets(priorSubnets, t.AllowedSubnets))
 	diags.Append(subnetDiags...)
 	if diags.HasError() {
 		return diags

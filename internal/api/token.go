@@ -35,12 +35,13 @@ type Token struct {
 
 // CreateTokenOptions are the body parameters for CreateToken.
 // Fields are omitted from the request when nil, allowing the API to apply its defaults.
+// An empty, non-nil AllowedSubnets is sent as is: it denies access from everywhere.
 type CreateTokenOptions struct {
 	Name             *string  `json:"name,omitempty"`
 	PermCreateDomain *bool    `json:"perm_create_domain,omitempty"`
 	PermDeleteDomain *bool    `json:"perm_delete_domain,omitempty"`
 	PermManageTokens *bool    `json:"perm_manage_tokens,omitempty"`
-	AllowedSubnets   []string `json:"allowed_subnets,omitempty"`
+	AllowedSubnets   []string `json:"allowed_subnets,omitzero"`
 	AutoPolicy       *bool    `json:"auto_policy,omitempty"`
 	MaxAge           *string  `json:"max_age,omitempty"`
 	MaxUnusedPeriod  *string  `json:"max_unused_period,omitempty"`
@@ -48,6 +49,7 @@ type CreateTokenOptions struct {
 
 // UpdateTokenOptions are the body parameters for UpdateToken.
 // Fields are omitted from the request when nil, allowing the API to apply its defaults.
+// An empty, non-nil AllowedSubnets is sent as is: it denies access from everywhere.
 // MaxAge and MaxUnusedPeriod are always included (never omitempty) so that sending
 // null explicitly clears them on the server.
 type UpdateTokenOptions struct {
@@ -55,7 +57,7 @@ type UpdateTokenOptions struct {
 	PermCreateDomain *bool    `json:"perm_create_domain,omitempty"`
 	PermDeleteDomain *bool    `json:"perm_delete_domain,omitempty"`
 	PermManageTokens *bool    `json:"perm_manage_tokens,omitempty"`
-	AllowedSubnets   []string `json:"allowed_subnets,omitempty"`
+	AllowedSubnets   []string `json:"allowed_subnets,omitzero"`
 	AutoPolicy       *bool    `json:"auto_policy,omitempty"`
 	MaxAge           *string  `json:"max_age"`
 	MaxUnusedPeriod  *string  `json:"max_unused_period"`

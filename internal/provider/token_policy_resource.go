@@ -75,7 +75,10 @@ func (r *tokenPolicyResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"Token policies restrict which DNS records a token may write. A *default* policy " +
 			"(all of `domain`, `subname`, and `type` unset / `null`) must exist before any " +
 			"specific policies can be created, and it cannot be deleted while specific policies " +
-			"are still in place. Use `depends_on` to enforce this ordering in your configuration.",
+			"are still in place. Use `depends_on` to enforce this ordering in your configuration.\n\n" +
+			"If the token has `auto_policy = true`, deSEC has already created its default policy, and creating " +
+			"another one fails. Import the existing policy if you want to manage it. It must keep " +
+			"`perm_write = false` and cannot be deleted while `auto_policy` is on.",
 
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
@@ -100,14 +103,14 @@ func (r *tokenPolicyResource) Schema(_ context.Context, _ resource.SchemaRequest
 				},
 			},
 			"subname": schema.StringAttribute{
-				MarkdownDescription: "Subname (subdomain label) this policy applies to. Omit or set to `null` for a wildcard match on subname.",
+				MarkdownDescription: "Subname (subdomain label) this policy applies to. Use `\"\"` for the zone apex: unlike in `desec_rrset`, `@` is not accepted. Omit or set to `null` to match any subname.",
 				Optional:            true,
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),
 				},
 			},
 			"type": schema.StringAttribute{
-				MarkdownDescription: "DNS record type this policy applies to (e.g. `A`, `AAAA`, `TXT`). Omit or set to `null` for a wildcard match on type.",
+				MarkdownDescription: "DNS record type this policy applies to (e.g. `A`, `AAAA`, `TXT`). Omit or set to `null` to match any type.",
 				Optional:            true,
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),

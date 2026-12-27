@@ -39,6 +39,8 @@ output "dnskeys" {
 
 - `name` (String) The domain name (e.g. `example.com`). Must be unique and is immutable after creation. IDN/unicode domains must be provided in their Punycode form (e.g. `xn--mnchen-3ya.de`).
 
+For domains that deSEC offers for registration itself, such as `dedyn.io`, only direct children like `example.dedyn.io` can be created, and only one per account. Renaming such a domain with `create_before_destroy` therefore fails.
+
 ### Read-Only
 
 - `created` (String) Timestamp of domain creation in ISO 8601 format.

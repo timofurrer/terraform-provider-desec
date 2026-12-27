@@ -45,11 +45,11 @@ resource "desec_token" "expiring" {
 
 ### Optional
 
-- `allowed_subnets` (List of String) List of IP addresses or CIDR subnets that may authenticate using this token. Defaults to `["0.0.0.0/0", "::/0"]` (unrestricted).
-- `auto_policy` (Boolean) When `true`, automatically creates a permissive scoping policy for each domain created with this token.
-- `max_age` (String) Maximum token lifetime as a duration string (e.g. `"365 00:00:00"`). Set to `null` for no age limit.
-- `max_unused_period` (String) Maximum allowed period of disuse before the token is invalidated (e.g. `"30 00:00:00"`). Set to `null` for no limit.
-- `name` (String) Human-readable token name for reference purposes. Maximum 178 characters.
+- `allowed_subnets` (List of String) List of IP addresses or CIDR subnets that may authenticate using this token. Defaults to `["0.0.0.0/0", "::/0"]` (unrestricted). An empty list denies access from everywhere.
+- `auto_policy` (Boolean) When `true`, automatically creates a permissive scoping policy for each domain created with this token. This requires a restrictive default policy: deSEC creates one if the token has none, and refuses to delete it or make it permissive while `auto_policy` is on. To manage that policy with `desec_token_policy`, import it instead of creating another one.
+- `max_age` (String) Maximum token lifetime as a duration string (e.g. `"365 00:00:00"`). The format is `[DD] [[HH:]MM:]ss`, so a number on its own is in seconds. Set to `null` for no age limit.
+- `max_unused_period` (String) Maximum allowed period of disuse before the token is invalidated (e.g. `"30 00:00:00"`). The format is `[DD] [[HH:]MM:]ss`, so a number on its own is in seconds. Set to `null` for no limit.
+- `name` (String) Human-readable token name for reference purposes. Maximum 64 characters.
 - `perm_create_domain` (Boolean) Whether this token may create new domains.
 - `perm_delete_domain` (Boolean) Whether this token may delete domains.
 - `perm_manage_tokens` (Boolean) Whether this token may manage tokens (list, create, modify, delete).

@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/ephemeral"
 	"github.com/hashicorp/terraform-plugin-framework/function"
@@ -14,6 +15,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/provider"
 	"github.com/hashicorp/terraform-plugin-framework/provider/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/timofurrer/terraform-provider-desec/internal/api"
 )
@@ -82,13 +84,13 @@ Read-only access is available for all of the above through matching data sources
 
 ` + "`" + `provider::desec::parse_dnskey()` + "`" + ` and ` + "`" + `provider::desec::parse_ds()` + "`" + ` parse DNSSEC key material strings (as returned in the ` + "`" + `keys` + "`" + ` attribute of a domain) into their constituent fields per [RFC 4034](https://datatracker.ietf.org/doc/html/rfc4034). This is useful for extracting individual fields such as the algorithm number, key tag, or digest to pass to a parent-zone registrar or another provider.
 
-` + "`" + `provider::desec::openpgpkey_dane()` + "`" + ` computes the DNS record ` + "`" + `subname` + "`" + ` and ` + "`" + `rdata` + "`" + ` for publishing an OpenPGP public key via the OPENPGPKEY DNS record (TYPE 61) as defined in [RFC 7929](https://datatracker.ietf.org/doc/html/rfc7929). Given an email address and a base64-encoded GPG key, it returns an object with ` + "`" + `domain` + "`" + `, ` + "`" + `subname` + "`" + `, ` + "`" + `type` + "`" + `, and ` + "`" + `rdata` + "`" + ` that can be wired directly into a ` + "`" + `desec_record` + "`" + ` resource.
+` + "`" + `provider::desec::openpgpkey_dane()` + "`" + ` computes the DNS record ` + "`" + `subname` + "`" + ` and ` + "`" + `rdata` + "`" + ` for publishing an OpenPGP public key via the OPENPGPKEY DNS record (TYPE 61) as defined in [RFC 7929](https://datatracker.ietf.org/doc/html/rfc7929). Given an email address and a base64-encoded GPG key, it returns an object with ` + "`" + `domain` + "`" + `, ` + "`" + `subname` + "`" + `, ` + "`" + `type` + "`" + `, and ` + "`" + `rdata` + "`" + ` that can be wired directly into a ` + "`" + `desec_rrset` + "`" + ` resource.
 
 ### Rate Limiting
 
 The deSEC API enforces rate limits. The provider automatically retries requests that receive HTTP 429 responses, honouring the ` + "`" + `Retry-After` + "`" + ` header (up to 5 retries per request by default, configurable via ` + "`" + `max_retries` + "`" + `). See the [deSEC rate limits documentation](https://desec.readthedocs.io/en/latest/rate-limits.html).
 
-To prevent bursts of concurrent Terraform operations from exhausting deSEC rate limit buckets, the provider serializes API requests by default: domain-scoped requests (RRset operations, per-domain zone operations) are serialized per domain, and global DNS operations (domain creation/listing) share a single lock. This ensures at most one in-flight request per domain at a time, fully respecting the ` + "`" + `dns_api_per_domain_expensive` + "`" + ` (2/s per domain) and ` + "`" + `dns_api_expensive` + "`" + ` (10/s global) limits regardless of Terraform's parallelism setting. Serialization can be disabled via ` + "`" + `serialize_requests = false` + "`" + ` if you manage concurrency externally (e.g. via ` + "`" + `-parallelism=1` + "`" + `).
+To prevent bursts of concurrent Terraform operations from exhausting deSEC rate limit buckets, the provider serializes API requests by default: domain-scoped requests (RRset operations, per-domain zone operations) are serialized per domain, and global DNS operations (domain creation/listing) share a single lock. This ensures at most one in-flight request per domain at a time regardless of Terraform's parallelism setting. It avoids bursts, but it does not keep you below deSEC's limits: writing RRsets, for example, is limited per domain to 2 requests per second, 15 per minute, 100 per hour and 300 per day. When a longer limit is exhausted, ` + "`" + `Retry-After` + "`" + ` can be minutes or hours, and the provider waits that long. Use [` + "`" + `desec_records` + "`" + `](resources/records) to write many RRsets with one request. Serialization can be disabled via ` + "`" + `serialize_requests = false` + "`" + ` if you manage concurrency externally (e.g. via ` + "`" + `-parallelism=1` + "`" + `).
 
 If you manage many RRsets, tokens or token policies, set ` + "`" + `read_cache = true` + "`" + ` to read whole collections with one request instead of sending one request per object. This is opt-in for now, but may become the default in a future release. See [Reducing API Requests](guides/04-reducing-api-requests).`,
 		Attributes: map[string]schema.Attribute{
@@ -102,8 +104,9 @@ If you manage many RRsets, tokens or token policies, set ` + "`" + `read_cache =
 				Optional:            true,
 			},
 			"max_retries": schema.Int64Attribute{
-				MarkdownDescription: "Maximum number of times a request that receives an HTTP 429 response is retried. Defaults to `5`.",
+				MarkdownDescription: "Maximum number of times a request that receives an HTTP 429 response is retried, not counting the initial request. Set to `0` to never retry. Defaults to `5`.",
 				Optional:            true,
+				Validators:          []validator.Int64{int64validator.AtLeast(0)},
 			},
 			"serialize_requests": schema.BoolAttribute{
 				MarkdownDescription: "Serialize concurrent API requests to avoid hitting deSEC rate limits. When `true` (the default), domain-scoped requests are serialized per domain and global DNS requests share a single lock. Set to `false` only if you manage concurrency externally (e.g. via `-parallelism=1`).",

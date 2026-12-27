@@ -23,7 +23,8 @@ const (
 	// DefaultBaseURL is the default deSEC API base URL.
 	DefaultBaseURL = "https://desec.io/api/v1"
 
-	// defaultMaxRetries is the maximum number of times a 429 response is retried.
+	// defaultMaxRetries is the maximum number of times a 429 response is retried,
+	// not counting the initial request.
 	defaultMaxRetries = 5
 )
 
@@ -96,7 +97,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any) (*http.R
 		}
 	}
 
-	for attempt := range c.maxRetries {
+	for attempt := 0; ; attempt++ {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -144,6 +145,9 @@ func (c *Client) do(ctx context.Context, method, path string, body any) (*http.R
 
 		// HTTP 429: parse Retry-After and sleep before retrying.
 		_ = resp.Body.Close()
+		if attempt >= c.maxRetries {
+			return nil, fmt.Errorf("request rate-limited: still receiving HTTP 429 after %d retries", c.maxRetries)
+		}
 
 		waitSeconds := 1
 		retryAfterPresent := false
@@ -170,8 +174,6 @@ func (c *Client) do(ctx context.Context, method, path string, body any) (*http.R
 		case <-time.After(time.Duration(waitSeconds) * time.Second):
 		}
 	}
-
-	return nil, fmt.Errorf("request rate-limited: still receiving HTTP 429 after %d retries", c.maxRetries)
 }
 
 // doLocked acquires a per-key mutex before calling do(), serializing concurrent

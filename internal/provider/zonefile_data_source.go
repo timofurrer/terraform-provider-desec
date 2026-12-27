@@ -43,6 +43,9 @@ func (d *zonefileDataSource) Schema(_ context.Context, _ datasource.SchemaReques
 			"```\n<name>  <ttl>  IN  <type>  <rdata>\n```\n\n" +
 			"The export includes a comment header line with the domain name and export timestamp. " +
 			"DNSSEC-specific record types (RRSIG, NSEC, NSEC3, etc.) are excluded — only user-managed record types are present.\n\n" +
+			"~> **Rate limits:** deSEC counts every export against the domain's limit for writing records " +
+			"(at the time of writing 2 per second, 15 per minute, 100 per hour and 300 per day), and Terraform reads " +
+			"data sources on every plan. To read records, prefer `desec_rrset` or `desec_rrsets`.\n\n" +
 			"See the [deSEC API documentation](https://desec.readthedocs.io/en/latest/dns/domains.html#exporting-a-domain-as-zonefile) for further details.",
 
 		Attributes: map[string]schema.Attribute{

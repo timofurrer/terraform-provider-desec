@@ -42,6 +42,7 @@ resource "desec_domain" "example" {
 After `terraform apply`, the domain is created in deSEC and nameservers are automatically assigned.
 
 -> **Note:** deSEC also supports free subdomains under `dedyn.io` (e.g. `myproject.dedyn.io`).
+You can register one per account, and only direct children of `dedyn.io`.
 
 -> **Tip:** For internationalized domain names (IDN), the provider offers the
 [`provider::desec::to_punycode()`](../functions/to_punycode) and

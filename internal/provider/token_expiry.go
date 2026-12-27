@@ -5,8 +5,6 @@ package provider
 
 import (
 	"fmt"
-	"regexp"
-	"strconv"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -19,33 +17,13 @@ const (
 	unusedExpiresAtDescription = "Timestamp in ISO 8601 format at which the token expires if it is not used again (`last_used` + `max_unused_period`, or `created` + `max_unused_period` if it has never been used), or `null` if `max_unused_period` is not set. Moves forward whenever the token is used."
 )
 
-// durationRegexp matches the duration format returned by deSEC. The day part is
-// absent for durations under one day, and the fraction for whole seconds.
-var durationRegexp = regexp.MustCompile(`^(?:(\d+) )?(\d{2}):(\d{2}):(\d{2}(?:\.\d{1,6})?)$`)
-
-// addDuration adds a deSEC duration string (`[D ]HH:MM:SS[.ffffff]`) to t.
-//
-// Days are added separately because deSEC permits durations of up to 1000 years,
-// which overflows time.Duration.
+// addDuration adds a deSEC duration string to t.
 func addDuration(t time.Time, duration string) (time.Time, error) {
-	m := durationRegexp.FindStringSubmatch(duration)
-	if m == nil {
-		return time.Time{}, fmt.Errorf("unsupported duration %q", duration)
-	}
-
-	days := 0
-	if m[1] != "" {
-		var err error
-		if days, err = strconv.Atoi(m[1]); err != nil {
-			return time.Time{}, fmt.Errorf("invalid days in duration %q: %w", duration, err)
-		}
-	}
-	clock, err := time.ParseDuration(m[2] + "h" + m[3] + "m" + m[4] + "s")
+	d, err := parseTokenDuration(duration)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("invalid time in duration %q: %w", duration, err)
+		return time.Time{}, err
 	}
-
-	return t.UTC().AddDate(0, 0, days).Add(clock), nil
+	return t.UTC().AddDate(0, 0, d.days).Add(d.clock), nil
 }
 
 // tokenExpiry computes the expires_at and unused_expires_at attributes, which

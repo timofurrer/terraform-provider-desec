@@ -376,7 +376,7 @@ func TestReadCache_rateLimited(t *testing.T) {
 			return true
 		}
 		return false
-	}, api.WithMaxRetries(1))
+	}, api.WithMaxRetries(0))
 
 	if _, err := c.GetRRset(t.Context(), testDomain, "host-0", "A"); err == nil || api.IsNotFound(err) {
 		t.Fatalf("expected a rate limit error, got %v", err)

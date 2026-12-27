@@ -7,7 +7,8 @@ description: |-
   RRsets can be specified in one of two ways (mutually exclusive):
   Mode A (zonefile): Provide a BIND-format zone file string. The rrsets attribute is computed.Mode B (rrsets): Provide a structured set of RRset objects. The zonefile attribute is computed.
   This resource co-exists with desec_rrset resources. Only the RRsets explicitly declared are owned and managed; other RRsets in the domain are not touched.
-  The following record types are silently ignored because they are managed automatically by deSEC: SOA, RRSIG, NSEC, NSEC3, NSEC3PARAM, CDNSKEY, CDS, and apex NS records.
+  The following record types are silently ignored in a zonefile because deSEC manages them automatically: SOA, RRSIG, NSEC, NSEC3, NSEC3PARAM, CDNSKEY, CDS, and apex NS records. To publish CDNSKEY or CDS records in addition to those of deSEC (e.g. for a multi-signer setup), declare them in rrsets.
+  ~> Note: DNSKEY records in a zonefile are not ignored, but published in addition to the keys of deSEC. Remove them from zone files exported from another DNS provider, unless you want to keep these keys.
 ---
 
 # desec_records (Resource)
@@ -21,7 +22,9 @@ RRsets can be specified in one of two ways (mutually exclusive):
 
 This resource **co-exists** with `desec_rrset` resources. Only the RRsets explicitly declared are owned and managed; other RRsets in the domain are not touched.
 
-The following record types are silently ignored because they are managed automatically by deSEC: `SOA`, `RRSIG`, `NSEC`, `NSEC3`, `NSEC3PARAM`, `CDNSKEY`, `CDS`, and apex `NS` records.
+The following record types are silently ignored in a `zonefile` because deSEC manages them automatically: `SOA`, `RRSIG`, `NSEC`, `NSEC3`, `NSEC3PARAM`, `CDNSKEY`, `CDS`, and apex `NS` records. To publish `CDNSKEY` or `CDS` records in addition to those of deSEC (e.g. for a multi-signer setup), declare them in `rrsets`.
+
+~> **Note:** `DNSKEY` records in a `zonefile` are not ignored, but published in addition to the keys of deSEC. Remove them from zone files exported from another DNS provider, unless you want to keep these keys.
 
 ## Example Usage
 
@@ -127,7 +130,7 @@ resource "desec_records" "exclusive" {
 
 ### Optional
 
-- `exclusive` (Boolean) When `true`, only the declared RRsets may exist on the domain (excluding automatically managed types such as SOA, RRSIG, NSEC*, CDNSKEY, CDS, and apex NS). Any other RRsets found on the domain are deleted.
+- `exclusive` (Boolean) When `true`, only the declared RRsets may exist on the domain (excluding automatically managed types such as SOA, RRSIG, NSEC*, CDNSKEY, CDS, and apex NS, unless they are declared in `rrsets`). Any other RRsets found on the domain are deleted.
 
 When `false` (the default), this resource co-exists with other records on the domain and only manages the RRsets explicitly declared in the configuration.
 - `rrsets` (Attributes Set) Structured set of RRset objects.
