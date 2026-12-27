@@ -6,7 +6,9 @@ package provider
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -24,43 +26,48 @@ import (
 	"golang.org/x/net/idna"
 )
 
-// asciiDomainNameValidator rejects domain names that contain non-ASCII
-// characters. deSEC only accepts IDN domains in their Punycode (ACE) form
-// (labels beginning with "xn--"). Unicode labels such as those containing
-// umlauts must be converted to Punycode before use.
-type asciiDomainNameValidator struct{}
+// maxDomainNameLength is the maximum length of a domain name in deSEC.
+const maxDomainNameLength = 191
 
-var _ validator.String = asciiDomainNameValidator{}
+// domainNameRegexp matches the domain names accepted by deSEC. It's more lenient
+// than the rules for registering domains, e.g. it permits underscores.
+var domainNameRegexp = regexp.MustCompile(`^([a-z0-9_-]{1,63}\.)*[a-z0-9-]{1,63}$`)
 
-func (v asciiDomainNameValidator) Description(_ context.Context) string {
-	return "Domain name must use only ASCII characters. IDN/unicode domains must be in Punycode form (e.g. \"xn--mnchen-3ya.de\" instead of \"münchen.de\")."
+// domainNameValidator rejects domain names that deSEC does not accept. IDN
+// domains must be in their Punycode (ACE) form (labels beginning with "xn--"):
+// Unicode labels such as those containing umlauts must be converted before use.
+type domainNameValidator struct{}
+
+func (v domainNameValidator) Description(_ context.Context) string {
+	return "Domain name must be lowercase, without a trailing dot, and use only ASCII characters. IDN/unicode domains must be in Punycode form (e.g. \"xn--mnchen-3ya.de\" instead of \"münchen.de\")."
 }
 
-func (v asciiDomainNameValidator) MarkdownDescription(ctx context.Context) string {
+func (v domainNameValidator) MarkdownDescription(ctx context.Context) string {
 	return v.Description(ctx)
 }
 
-func (v asciiDomainNameValidator) ValidateString(_ context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+func (v domainNameValidator) ValidateString(_ context.Context, req validator.StringRequest, resp *validator.StringResponse) {
 	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
 		return
 	}
-	name := req.ConfigValue.ValueString()
 
-	// Use idna.Lookup.ToASCII — the same profile used by to_punycode — to
-	// detect whether the name contains non-ASCII labels and to compute the
-	// correct Punycode form for the error suggestion.
-	punycode, err := idna.Lookup.ToASCII(strings.TrimSuffix(name, "."))
-	if err != nil {
-		// The name is structurally invalid beyond just being non-ASCII.
+	name := req.ConfigValue.ValueString()
+	invalid := func(reason string) {
 		resp.Diagnostics.AddAttributeError(
 			req.Path,
 			"Invalid domain name",
-			fmt.Sprintf("The domain name %q is not a valid DNS name: %s.", name, err),
+			fmt.Sprintf("The domain name %q is not accepted by deSEC: %s.", name, reason),
 		)
-		return
 	}
 
-	if punycode != strings.TrimSuffix(name, ".") {
+	isASCII := !strings.ContainsFunc(name, func(r rune) bool { return r > unicode.MaxASCII })
+	switch {
+	case !isASCII:
+		// Use the same profile as to_punycode, so that the suggested function works.
+		if _, err := idna.Lookup.ToASCII(strings.TrimSuffix(name, ".")); err != nil {
+			invalid(err.Error())
+			return
+		}
 		resp.Diagnostics.AddAttributeError(
 			req.Path,
 			"Non-ASCII characters in domain name",
@@ -72,6 +79,14 @@ func (v asciiDomainNameValidator) ValidateString(_ context.Context, req validato
 				name, name,
 			),
 		)
+	case strings.HasSuffix(name, "."):
+		invalid("it must not end with a dot")
+	case name != strings.ToLower(name):
+		invalid("it must be lowercase")
+	case len(name) > maxDomainNameLength:
+		invalid(fmt.Sprintf("it must not be longer than %d characters", maxDomainNameLength))
+	case !domainNameRegexp.MatchString(name):
+		invalid("it must consist of labels separated by dots, each with 1 to 63 letters, digits, hyphens or underscores, and no underscore in the last one")
 	}
 }
 
@@ -142,13 +157,16 @@ func (r *domainResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			},
 			"name": schema.StringAttribute{
 				MarkdownDescription: "The domain name (e.g. `example.com`). Must be unique and is immutable after creation. " +
-					"IDN/unicode domains must be provided in their Punycode form (e.g. `xn--mnchen-3ya.de`).",
+					"IDN/unicode domains must be provided in their Punycode form (e.g. `xn--mnchen-3ya.de`).\n\n" +
+					"For domains that deSEC offers for registration itself, such as `dedyn.io`, only direct children " +
+					"like `example.dedyn.io` can be created, and only one per account. Renaming such a domain with " +
+					"`create_before_destroy` therefore fails.",
 				Required: true,
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),
 				},
 				Validators: []validator.String{
-					asciiDomainNameValidator{},
+					domainNameValidator{},
 				},
 			},
 			"minimum_ttl": schema.Int64Attribute{

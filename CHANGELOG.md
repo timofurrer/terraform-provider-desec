@@ -1,3 +1,37 @@
+## Unreleased
+
+### IMPROVEMENTS (1 change)
+
+- `max_age` and `max_unused_period` of tokens are validated during plan. The format is
+  `[DD] [[HH:]MM:]ss`.
+
+### BUG FIXES (6 changes)
+
+- `desec_rrset` and `desec_records` no longer fail with an inconsistent result when deSEC returns a
+  record in a different notation, e.g. uncompressed or uppercase `AAAA` addresses, uppercase `TLSA`
+  digests, quoted `HTTPS` parameters, unquoted `CAA` values, or `LOC` records without precision
+
+- `desec_token` no longer creates an unrestricted token for `allowed_subnets = []`. deSEC now
+  receives the empty list, which denies access from everywhere.
+
+- `desec_token` no longer fails with an inconsistent result for durations like `24:00:00`, or for IP
+  addresses without a prefix length in `allowed_subnets`
+
+- `desec_records` with `exclusive = true` no longer shows a diff on every plan when `CDS`, `CDNSKEY`
+  or apex `NS` records are declared in `rrsets`. It never deletes the apex `NS` RRset, because the
+  domain would stop working.
+
+- `desec_domain` accepts all names that deSEC accepts, including those with underscores, and has
+  clearer errors for the others
+
+- `max_retries` no longer counts the initial request, so that `0` disables retries instead of
+  failing every request. The default of `5` now allows one more attempt than before.
+
+### DOCUMENTATION (1 change)
+
+- Correct the `OPENPGPKEY` example, the maximum length of token names, and the notes on rate limits,
+  and describe how `auto_policy`, the zone apex in token policies, and `dedyn.io` domains behave
+
 ## 0.7.0 (2026-12-24)
 
 ### IMPROVEMENTS (3 changes)

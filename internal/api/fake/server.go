@@ -18,13 +18,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/timofurrer/terraform-provider-desec/internal/api"
-	"github.com/timofurrer/terraform-provider-desec/internal/txtrdata"
 )
 
 const (
 	testToken  = "test-token"
 	pageSize   = 500
-	minimumTTL = 3600
+	minimumTTL = 900
 )
 
 // isDefaultPolicy returns true when all scope fields are nil (the catch-all policy).
@@ -186,14 +185,17 @@ func (s *Server) listDomains(w http.ResponseWriter, r *http.Request) {
 
 	// Filter by owns_qname if provided.
 	if ownsQname != "" {
-		var filtered []*api.Domain
+		// At most one domain is responsible: the most specific one.
+		var owner *api.Domain
 		for _, d := range all {
-			if domainOwnsQname(d.Name, ownsQname) {
-				filtered = append(filtered, d)
-				break // at most one domain can be responsible
+			if domainOwnsQname(d.Name, ownsQname) && (owner == nil || len(d.Name) > len(owner.Name)) {
+				owner = d
 			}
 		}
-		all = filtered
+		all = nil
+		if owner != nil {
+			all = append(all, owner)
+		}
 	}
 
 	// Strip keys (not returned in list endpoint).
@@ -637,24 +639,48 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 		Owner:            "test@example.com",
 		UserOverride:     nil,
 		MFA:              nil,
-		MaxAge:           req.MaxAge,
-		MaxUnusedPeriod:  req.MaxUnusedPeriod,
+		MaxAge:           canonicalDuration(req.MaxAge),
+		MaxUnusedPeriod:  canonicalDuration(req.MaxUnusedPeriod),
 		Name:             req.Name,
 		PermCreateDomain: req.PermCreateDomain,
 		PermDeleteDomain: req.PermDeleteDomain,
 		PermManageTokens: req.PermManageTokens,
-		AllowedSubnets:   allowedSubnets,
+		AllowedSubnets:   canonicalSubnets(allowedSubnets),
 		AutoPolicy:       req.AutoPolicy,
 		IsValid:          true,
 	}
 	s.tokens[id] = t
 	s.secrets[id] = secret
+	s.ensureAutoPolicy(t)
 
 	// Include secret in the create response only; Secret has omitempty so it
 	// is suppressed in all other responses.
 	resp := *t
 	resp.Secret = secret
 	writeJSON(w, http.StatusCreated, &resp)
+}
+
+// ensureAutoPolicy creates the restrictive default policy that auto_policy
+// requires, unless the token has a default policy already.
+func (s *Server) ensureAutoPolicy(t *api.Token) {
+	if !t.AutoPolicy || s.defaultPolicy(t.ID) != nil {
+		return
+	}
+	if s.policies[t.ID] == nil {
+		s.policies[t.ID] = make(map[string]*api.TokenPolicy)
+	}
+	id := uuid.NewString()
+	s.policies[t.ID][id] = &api.TokenPolicy{ID: id}
+}
+
+// defaultPolicy returns the default policy of a token, or nil if it has none.
+func (s *Server) defaultPolicy(tokenID string) *api.TokenPolicy {
+	for _, p := range s.policies[tokenID] {
+		if isDefaultPolicy(p) {
+			return p
+		}
+	}
+	return nil
 }
 
 func (s *Server) getToken(w http.ResponseWriter, r *http.Request) {
@@ -705,16 +731,20 @@ func (s *Server) updateToken(w http.ResponseWriter, r *http.Request) {
 	}
 	if v, ok := raw["allowed_subnets"]; ok {
 		_ = json.Unmarshal(v, &t.AllowedSubnets)
+		t.AllowedSubnets = canonicalSubnets(t.AllowedSubnets)
 	}
 	if v, ok := raw["auto_policy"]; ok {
 		_ = json.Unmarshal(v, &t.AutoPolicy)
 	}
 	if v, ok := raw["max_age"]; ok {
 		_ = json.Unmarshal(v, &t.MaxAge)
+		t.MaxAge = canonicalDuration(t.MaxAge)
 	}
 	if v, ok := raw["max_unused_period"]; ok {
 		_ = json.Unmarshal(v, &t.MaxUnusedPeriod)
+		t.MaxUnusedPeriod = canonicalDuration(t.MaxUnusedPeriod)
 	}
+	s.ensureAutoPolicy(t)
 
 	writeJSON(w, http.StatusOK, t)
 }
@@ -790,18 +820,14 @@ func (s *Server) createTokenPolicy(w http.ResponseWriter, r *http.Request) {
 	incoming := &api.TokenPolicy{Domain: req.Domain, Subname: req.Subname, Type: req.Type}
 
 	// Enforce: a specific policy requires a default policy to already exist.
-	if !isDefaultPolicy(incoming) {
-		hasDefault := false
-		for _, p := range s.policies[tokenID] {
-			if isDefaultPolicy(p) {
-				hasDefault = true
-				break
-			}
-		}
-		if !hasDefault {
-			http.Error(w, `{"detail":"A default policy must exist before specific policies can be created."}`, http.StatusBadRequest)
-			return
-		}
+	hasDefault := s.defaultPolicy(tokenID) != nil
+	if !isDefaultPolicy(incoming) && !hasDefault {
+		http.Error(w, `{"detail":"A default policy must exist before specific policies can be created."}`, http.StatusBadRequest)
+		return
+	}
+	if isDefaultPolicy(incoming) && hasDefault {
+		http.Error(w, `{"non_field_errors":["The default policy already exists."]}`, http.StatusBadRequest)
+		return
 	}
 
 	id := uuid.NewString()
@@ -862,6 +888,10 @@ func (s *Server) updateTokenPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.PermWrite && isDefaultPolicy(p) && s.tokens[tokenID].AutoPolicy {
+		http.Error(w, `{"perm_write":["Must be false when auto_policy is in effect for the token."]}`, http.StatusBadRequest)
+		return
+	}
 	p.PermWrite = req.PermWrite
 	writeJSON(w, http.StatusOK, p)
 }
@@ -887,6 +917,10 @@ func (s *Server) deleteTokenPolicy(w http.ResponseWriter, r *http.Request) {
 
 	// Enforce: the default policy cannot be deleted while specific policies exist.
 	if isDefaultPolicy(p) {
+		if s.tokens[tokenID].AutoPolicy {
+			http.Error(w, `{"non_field_errors":["Can't delete default policy when auto_policy is in effect for the token."]}`, http.StatusBadRequest)
+			return
+		}
 		for _, other := range s.policies[tokenID] {
 			if !isDefaultPolicy(other) {
 				http.Error(w, `{"detail":"Cannot delete the default policy while specific policies exist."}`, http.StatusBadRequest)
@@ -970,23 +1004,4 @@ func paginate[T any](items []T, cursor string) ([]T, string) {
 
 	nextCursor := fmt.Sprintf("%d", end)
 	return items[start:end], nextCursor
-}
-
-// canonicalRecords mimics deSEC's canonicalization of record values: TXT
-// character-strings longer than 255 bytes are split into multiple
-// character-strings within the same record.
-func canonicalRecords(rrtype string, records []string) []string {
-	if !txtrdata.IsTXTLike(rrtype) {
-		return records
-	}
-	out := make([]string, len(records))
-	for i, r := range records {
-		strs, err := txtrdata.Parse(r)
-		if err != nil {
-			out[i] = r
-			continue
-		}
-		out[i] = txtrdata.Format(txtrdata.Split(strs))
-	}
-	return out
 }

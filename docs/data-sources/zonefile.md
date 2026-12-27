@@ -9,6 +9,7 @@ description: |-
   <name>  <ttl>  IN  <type>  <rdata>
   
   The export includes a comment header line with the domain name and export timestamp. DNSSEC-specific record types (RRSIG, NSEC, NSEC3, etc.) are excluded — only user-managed record types are present.
+  ~> Rate limits: deSEC counts every export against the domain's limit for writing records (at the time of writing 2 per second, 15 per minute, 100 per hour and 300 per day), and Terraform reads data sources on every plan. To read records, prefer desec_rrset or desec_rrsets.
   See the deSEC API documentation https://desec.readthedocs.io/en/latest/dns/domains.html#exporting-a-domain-as-zonefile for further details.
 ---
 
@@ -23,6 +24,8 @@ The returned content is plain text. Each resource record is on its own line in t
 ```
 
 The export includes a comment header line with the domain name and export timestamp. DNSSEC-specific record types (RRSIG, NSEC, NSEC3, etc.) are excluded — only user-managed record types are present.
+
+~> **Rate limits:** deSEC counts every export against the domain's limit for writing records (at the time of writing 2 per second, 15 per minute, 100 per hour and 300 per day), and Terraform reads data sources on every plan. To read records, prefer `desec_rrset` or `desec_rrsets`.
 
 See the [deSEC API documentation](https://desec.readthedocs.io/en/latest/dns/domains.html#exporting-a-domain-as-zonefile) for further details.
 

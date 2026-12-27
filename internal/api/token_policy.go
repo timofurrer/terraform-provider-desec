@@ -33,7 +33,7 @@ type CreateTokenPolicyOptions struct {
 }
 
 // UpdateTokenPolicyOptions are the body parameters for UpdateTokenPolicy.
-// Only PermWrite is mutable after creation.
+// The API also accepts changes to the scope, but the provider replaces the policy instead.
 type UpdateTokenPolicyOptions struct {
 	PermWrite bool `json:"perm_write"`
 }
@@ -112,7 +112,6 @@ func (c *Client) ListTokenPolicies(ctx context.Context, tokenID string) ([]Token
 }
 
 // UpdateTokenPolicy modifies the perm_write flag of an existing token policy.
-// The domain, subname, and type fields are immutable after creation.
 func (c *Client) UpdateTokenPolicy(ctx context.Context, tokenID, policyID string, opts UpdateTokenPolicyOptions) (*TokenPolicy, error) {
 	defer c.cache.invalidatePolicies(tokenID)
 

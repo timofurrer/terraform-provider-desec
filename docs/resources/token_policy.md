@@ -5,6 +5,7 @@ subcategory: ""
 description: |-
   Manages a scoping policy for a deSEC API token.
   Token policies restrict which DNS records a token may write. A default policy (all of domain, subname, and type unset / null) must exist before any specific policies can be created, and it cannot be deleted while specific policies are still in place. Use depends_on to enforce this ordering in your configuration.
+  If the token has auto_policy = true, deSEC has already created its default policy, and creating another one fails. Import the existing policy if you want to manage it. It must keep perm_write = false and cannot be deleted while auto_policy is on.
 ---
 
 # desec_token_policy (Resource)
@@ -12,6 +13,8 @@ description: |-
 Manages a scoping policy for a deSEC API token.
 
 Token policies restrict which DNS records a token may write. A *default* policy (all of `domain`, `subname`, and `type` unset / `null`) must exist before any specific policies can be created, and it cannot be deleted while specific policies are still in place. Use `depends_on` to enforce this ordering in your configuration.
+
+If the token has `auto_policy = true`, deSEC has already created its default policy, and creating another one fails. Import the existing policy if you want to manage it. It must keep `perm_write = false` and cannot be deleted while `auto_policy` is on.
 
 ## Example Usage
 
@@ -63,8 +66,8 @@ resource "desec_token_policy" "example_www_a" {
 
 - `domain` (String) Domain name this policy applies to. Omit or set to `null` for the default (catch-all) policy.
 - `perm_write` (Boolean) Whether this policy grants write permission. Defaults to `false`.
-- `subname` (String) Subname (subdomain label) this policy applies to. Omit or set to `null` for a wildcard match on subname.
-- `type` (String) DNS record type this policy applies to (e.g. `A`, `AAAA`, `TXT`). Omit or set to `null` for a wildcard match on type.
+- `subname` (String) Subname (subdomain label) this policy applies to. Use `""` for the zone apex: unlike in `desec_rrset`, `@` is not accepted. Omit or set to `null` to match any subname.
+- `type` (String) DNS record type this policy applies to (e.g. `A`, `AAAA`, `TXT`). Omit or set to `null` to match any type.
 
 ### Read-Only
 

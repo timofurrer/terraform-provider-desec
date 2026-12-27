@@ -84,8 +84,11 @@ func (r *recordsResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"- **Mode B (`rrsets`)**: Provide a structured set of RRset objects. The `zonefile` attribute is computed.\n\n" +
 			"This resource **co-exists** with `desec_rrset` resources. Only the RRsets explicitly declared " +
 			"are owned and managed; other RRsets in the domain are not touched.\n\n" +
-			"The following record types are silently ignored because they are managed automatically by deSEC: " +
-			"`SOA`, `RRSIG`, `NSEC`, `NSEC3`, `NSEC3PARAM`, `CDNSKEY`, `CDS`, and apex `NS` records.",
+			"The following record types are silently ignored in a `zonefile` because deSEC manages them automatically: " +
+			"`SOA`, `RRSIG`, `NSEC`, `NSEC3`, `NSEC3PARAM`, `CDNSKEY`, `CDS`, and apex `NS` records. " +
+			"To publish `CDNSKEY` or `CDS` records in addition to those of deSEC (e.g. for a multi-signer setup), declare them in `rrsets`.\n\n" +
+			"~> **Note:** `DNSKEY` records in a `zonefile` are not ignored, but published in addition to the keys of deSEC. " +
+			"Remove them from zone files exported from another DNS provider, unless you want to keep these keys.",
 
 		Attributes: map[string]schema.Attribute{
 			"domain": schema.StringAttribute{
@@ -98,7 +101,7 @@ func (r *recordsResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"exclusive": schema.BoolAttribute{
 				MarkdownDescription: "When `true`, only the declared RRsets may exist on the domain " +
 					"(excluding automatically managed types such as SOA, RRSIG, NSEC*, CDNSKEY, CDS, " +
-					"and apex NS). Any other RRsets found on the domain are deleted.\n\n" +
+					"and apex NS, unless they are declared in `rrsets`). Any other RRsets found on the domain are deleted.\n\n" +
 					"When `false` (the default), this resource co-exists with other records on the domain " +
 					"and only manages the RRsets explicitly declared in the configuration.",
 				Optional: true,
@@ -265,7 +268,7 @@ func (r *recordsResource) Create(ctx context.Context, req resource.CreateRequest
 				fmt.Sprintf("Unable to list RRsets for domain %q: %s", domain, err))
 			return
 		}
-		entries = append(entries, deletionEntriesForExtras(allRRsets, rrsets)...)
+		entries = append(entries, deletionEntriesForExtras(allRRsets, rrsets, nil)...)
 	}
 
 	entries = deduplicateEntries(entries)
@@ -307,18 +310,6 @@ func (r *recordsResource) Read(ctx context.Context, req resource.ReadRequest, re
 	var stateRRsets []api.RRset
 
 	importCase := data.RRsets.IsNull() || data.RRsets.IsUnknown() || len(data.RRsets.Elements()) == 0
-	if importCase || data.Exclusive.ValueBool() {
-		for _, rs := range allRRsets {
-			rrtype := dns.StringToType[rs.Type]
-			if autoManagedRRTypes[rrtype] {
-				continue
-			}
-			if isApexNS(rs.Subname, rs.Type) {
-				continue
-			}
-			managed = append(managed, rs)
-		}
-	}
 	if !importCase {
 		var diags diag.Diagnostics
 		stateRRsets, diags = recordsSetToAPIRRsets(ctx, data.RRsets)
@@ -327,16 +318,12 @@ func (r *recordsResource) Read(ctx context.Context, req resource.ReadRequest, re
 			return
 		}
 	}
-	if !importCase && !data.Exclusive.ValueBool() {
-		type rrKey struct{ subname, rrtype string }
-		owned := make(map[rrKey]bool, len(stateRRsets))
-		for _, rs := range stateRRsets {
-			owned[rrKey{rs.Subname, rs.Type}] = true
-		}
-		for _, rs := range allRRsets {
-			if owned[rrKey{rs.Subname, rs.Type}] {
-				managed = append(managed, rs)
-			}
+
+	owned := rrsetKeys(stateRRsets)
+	for _, rs := range allRRsets {
+		all := importCase || data.Exclusive.ValueBool()
+		if owned[keyOf(rs)] || (all && !isIgnoredByDefault(rs)) {
+			managed = append(managed, rs)
 		}
 	}
 
@@ -378,13 +365,18 @@ func (r *recordsResource) Update(ctx context.Context, req resource.UpdateRequest
 	entries := rrsetsToPutEntries(newRRsets)
 
 	if plan.Exclusive.ValueBool() {
+		stateRRsets, diags := recordsSetToAPIRRsets(ctx, state.RRsets)
+		resp.Diagnostics.Append(diags...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
 		allRRsets, err := r.client.ListRRsets(ctx, domain, api.ListRRsetsOptions{SkipCache: true})
 		if err != nil && !api.IsNotFound(err) {
 			resp.Diagnostics.AddError("Error Listing RRsets",
 				fmt.Sprintf("Unable to list RRsets for domain %q: %s", domain, err))
 			return
 		}
-		entries = append(entries, deletionEntriesForExtras(allRRsets, newRRsets)...)
+		entries = append(entries, deletionEntriesForExtras(allRRsets, newRRsets, stateRRsets)...)
 	}
 
 	entries = deduplicateEntries(entries)
@@ -419,14 +411,9 @@ func (r *recordsResource) Delete(ctx context.Context, req resource.DeleteRequest
 		return
 	}
 
-	entries := make([]api.BulkPutRRsetEntry, len(stateRRsets))
-	for i, rs := range stateRRsets {
-		entries[i] = api.BulkPutRRsetEntry{
-			Subname: rs.Subname,
-			Type:    rs.Type,
-			TTL:     rs.TTL,
-			Records: []string{},
-		}
+	entries := deletionEntriesForExtras(stateRRsets, nil, stateRRsets)
+	if len(entries) == 0 {
+		return
 	}
 
 	if _, err := r.client.BulkPutRRsets(ctx, data.Domain.ValueString(), entries); err != nil {
@@ -660,23 +647,17 @@ func rrsetsToPutEntries(rrsets []api.RRset) []api.BulkPutRRsetEntry {
 	return entries
 }
 
-func deletionEntriesForExtras(allRRsets []api.RRset, configured []api.RRset) []api.BulkPutRRsetEntry {
-	type rrKey struct{ subname, rrtype string }
-	wanted := make(map[rrKey]bool, len(configured))
-	for _, rs := range configured {
-		wanted[rrKey{rs.Subname, rs.Type}] = true
-	}
+// deletionEntriesForExtras returns the entries that delete everything that is
+// not configured. RRsets that are ignored by default are only deleted if they
+// were in the prior state, i.e. if they have been declared before. The apex NS
+// RRset is never deleted, because the domain would stop working.
+func deletionEntriesForExtras(allRRsets, configured, prior []api.RRset) []api.BulkPutRRsetEntry {
+	wanted, owned := rrsetKeys(configured), rrsetKeys(prior)
 
 	var entries []api.BulkPutRRsetEntry
 	for _, rs := range allRRsets {
-		rrtype := dns.StringToType[rs.Type]
-		if autoManagedRRTypes[rrtype] {
-			continue
-		}
-		if isApexNS(rs.Subname, rs.Type) {
-			continue
-		}
-		if wanted[rrKey{rs.Subname, rs.Type}] {
+		k := keyOf(rs)
+		if wanted[k] || isApexNS(rs.Subname, rs.Type) || (isIgnoredByDefault(rs) && !owned[k]) {
 			continue
 		}
 		entries = append(entries, api.BulkPutRRsetEntry{
@@ -687,6 +668,28 @@ func deletionEntriesForExtras(allRRsets []api.RRset, configured []api.RRset) []a
 		})
 	}
 	return entries
+}
+
+// recordsKey identifies an RRset within a domain.
+type recordsKey struct{ subname, rrtype string }
+
+func keyOf(rs api.RRset) recordsKey {
+	return recordsKey{rs.Subname, rs.Type}
+}
+
+func rrsetKeys(rrsets []api.RRset) map[recordsKey]bool {
+	keys := make(map[recordsKey]bool, len(rrsets))
+	for _, rs := range rrsets {
+		keys[keyOf(rs)] = true
+	}
+	return keys
+}
+
+// isIgnoredByDefault reports whether an RRset is only managed if it is declared
+// in rrsets. deSEC generates these RRsets, but lets users replace the apex NS
+// RRset and publish additional CDS and CDNSKEY records.
+func isIgnoredByDefault(rs api.RRset) bool {
+	return autoManagedRRTypes[dns.StringToType[rs.Type]] || isApexNS(rs.Subname, rs.Type)
 }
 
 func deduplicateEntries(entries []api.BulkPutRRsetEntry) []api.BulkPutRRsetEntry {
