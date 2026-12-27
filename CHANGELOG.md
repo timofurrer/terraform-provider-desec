@@ -1,6 +1,11 @@
 ## Unreleased
 
-### IMPROVEMENTS (1 change)
+### IMPROVEMENTS (3 changes)
+
+- The `desec_domain` and `desec_domains` data sources have a new `status` attribute, which tells
+  whether the domain is delegated to deSEC correctly, and secured with DNSSEC
+
+- New data source `desec_account`, which returns the domain limit of the account, among other things
 
 - `max_age` and `max_unused_period` of tokens are validated during plan. The format is
   `[DD] [[HH:]MM:]ss`.

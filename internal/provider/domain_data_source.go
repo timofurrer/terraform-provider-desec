@@ -35,6 +35,7 @@ type domainDataSourceModel struct {
 	Published  types.String `tfsdk:"published"`
 	Touched    types.String `tfsdk:"touched"`
 	Keys       types.List   `tfsdk:"keys"`
+	Status     types.Object `tfsdk:"status"`
 }
 
 func (d *domainDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -70,6 +71,7 @@ func (d *domainDataSource) Schema(_ context.Context, _ datasource.SchemaRequest,
 				MarkdownDescription: "Timestamp of when the domain's DNS records were last touched.",
 				Computed:            true,
 			},
+			"status": domainStatusSchema(),
 			"keys": schema.ListNestedAttribute{
 				MarkdownDescription: "DNSSEC public key information for the domain.",
 				Computed:            true,
@@ -138,6 +140,13 @@ func (d *domainDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 	data.Published = rm.Published
 	data.Touched = rm.Touched
 	data.Keys = rm.Keys
+
+	status, statusDiags := domainStatusToObject(ctx, domain.Status)
+	resp.Diagnostics.Append(statusDiags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	data.Status = status
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }

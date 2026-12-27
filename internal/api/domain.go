@@ -20,6 +20,16 @@ type Key struct {
 	Managed bool     `json:"managed"`
 }
 
+// DomainStatus is what deSEC found when it last checked how a domain is
+// delegated. All fields but Nameservers are nil until the first check.
+type DomainStatus struct {
+	Checked          *string  `json:"checked"`
+	NameserverStatus *string  `json:"nameserver_status"`
+	Nameservers      []string `json:"nameservers"`
+	SecureSince      *string  `json:"secure_since"`
+	SecurityStatus   *string  `json:"security_status"`
+}
+
 // Domain represents a DNS zone managed by deSEC.
 type Domain struct {
 	Created    string `json:"created"`
@@ -27,7 +37,9 @@ type Domain struct {
 	MinimumTTL int    `json:"minimum_ttl"`
 	Name       string `json:"name"`
 	Published  string `json:"published"`
-	Touched    string `json:"touched"`
+	// Status is nil if the server doesn't report it, e.g. an older desec-stack.
+	Status  *DomainStatus `json:"status,omitempty"`
+	Touched string        `json:"touched"`
 }
 
 // CreateDomainOptions are the body parameters for CreateDomain.

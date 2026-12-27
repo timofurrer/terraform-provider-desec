@@ -24,6 +24,8 @@ const (
 	testToken  = "test-token"
 	pageSize   = 500
 	minimumTTL = 900
+
+	limitDomains = 15
 )
 
 // isDefaultPolicy returns true when all scope fields are nil (the catch-all policy).
@@ -70,6 +72,7 @@ func NewServer() *Server {
 	mux.Handle("PATCH /api/v1/domains/{name}/rrsets/{subname}/{type}/", s.requireAuthentication(http.HandlerFunc(s.updateRRset)))
 	mux.Handle("PUT /api/v1/domains/{name}/rrsets/{subname}/{type}/", s.requireAuthentication(http.HandlerFunc(s.updateRRset)))
 	mux.Handle("DELETE /api/v1/domains/{name}/rrsets/{subname}/{type}/", s.requireAuthentication(http.HandlerFunc(s.deleteRRset)))
+	mux.Handle("GET /api/v1/auth/account/", s.requireAuthentication(http.HandlerFunc(s.getAccount)))
 	mux.Handle("GET /api/v1/auth/tokens/", s.requireAuthentication(http.HandlerFunc(s.listTokens)))
 	mux.Handle("POST /api/v1/auth/tokens/", s.requireAuthentication(http.HandlerFunc(s.createToken)))
 	mux.Handle("GET /api/v1/auth/tokens/{id}/", s.requireAuthentication(http.HandlerFunc(s.getToken)))
@@ -166,7 +169,38 @@ func now() string {
 	return time.Now().UTC().Format(time.RFC3339Nano)
 }
 
+// ---- Account handlers ----
+
+func (s *Server) getAccount(w http.ResponseWriter, _ *http.Request) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var secure int64
+	for _, d := range s.domains {
+		if d.Status.SecureSince != nil {
+			secure++
+		}
+	}
+	writeJSON(w, http.StatusOK, api.Account{
+		Created:                "2019-10-16T18:09:17.715702Z",
+		DomainsUnderManagement: int64(len(s.domains)),
+		Email:                  "user@example.com",
+		ID:                     "9ab16e5c-805d-4ab1-9030-af3f5a541d47",
+		LimitDomains:           limitDomains,
+		OutreachPreference:     true,
+		SecureDomains:          &secure,
+	})
+}
+
 // ---- Domain handlers ----
+
+// SetDomainStatus sets the result of the delegation check of a domain. Domains
+// have not been checked when they are created.
+func (s *Server) SetDomainStatus(name string, status api.DomainStatus) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.domains[name].Status = &status
+}
 
 func (s *Server) listDomains(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
@@ -241,6 +275,7 @@ func (s *Server) createDomain(w http.ResponseWriter, r *http.Request) {
 		MinimumTTL: minimumTTL,
 		Name:       req.Name,
 		Published:  ts,
+		Status:     &api.DomainStatus{Nameservers: []string{}},
 		Touched:    ts,
 		Keys: []api.Key{
 			{

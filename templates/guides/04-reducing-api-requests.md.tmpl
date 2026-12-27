@@ -102,7 +102,7 @@ fetching the whole list then takes more requests than reading your records one b
 | `desec_rrsets` data source and list resource with `type` or `subname` | No |
 | `desec_token` and `desec_token_policy` (resource and data source) | Yes    |
 | `desec_tokens` and `desec_token_policies` data sources, `desec_token` and `desec_token_policy` list resources | No |
-| Domains and zone files                                           | No     |
+| Domains, zone files and the account                              | No     |
 
 `desec_records` with `exclusive = true` always asks deSEC before it deletes records you haven't
 declared.
