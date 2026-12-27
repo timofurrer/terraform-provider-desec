@@ -1,3 +1,10 @@
+## Unreleased
+
+### BUG FIXES (1 change)
+
+- `desec_records` no longer fails if parts of `rrsets` are unknown during plan, e.g. a whole element,
+  a value that depends on an unknown condition, or the `subname` of a record that was at the apex
+
 ## 0.8.0 (2026-12-27)
 
 ### IMPROVEMENTS (6 changes)
