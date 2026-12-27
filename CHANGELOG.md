@@ -1,4 +1,4 @@
-## Unreleased
+## 0.8.0 (2026-12-27)
 
 ### IMPROVEMENTS (6 changes)
 
@@ -18,7 +18,7 @@
 - `max_age` and `max_unused_period` of tokens are validated during plan. The format is
   `[DD] [[HH:]MM:]ss`.
 
-### BUG FIXES (6 changes)
+### BUG FIXES (7 changes)
 
 - `desec_rrset` and `desec_records` no longer fail with an inconsistent result when deSEC returns a
   record in a different notation, e.g. uncompressed or uppercase `AAAA` addresses, uppercase `TLSA`
@@ -31,8 +31,11 @@
   addresses without a prefix length in `allowed_subnets`
 
 - `desec_records` with `exclusive = true` no longer shows a diff on every plan when `CDS`, `CDNSKEY`
-  or apex `NS` records are declared in `rrsets`. It never deletes the apex `NS` RRset, because the
-  domain would stop working.
+  or apex `NS` records are declared in `rrsets`. Removing declared `CDS` or `CDNSKEY` records from
+  `rrsets` now deletes them.
+
+- `desec_records` never deletes the apex `NS` RRset, not even on destroy, because the domain would
+  stop working
 
 - `desec_domain` accepts all names that deSEC accepts, including those with underscores, and has
   clearer errors for the others
